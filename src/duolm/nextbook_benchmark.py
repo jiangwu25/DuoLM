@@ -36,7 +36,7 @@ def numerical_check(actual, reference):
     maximum = max(abs(a - b) for a, b in zip(actual, reference))
     probability = max(abs(a - b) for a, b in zip(softmax(actual), softmax(reference)))
     # Pairs separated by more than twice the absolute error budget may not flip.
-    # Near-tie changes are reported rather than misclassified as attention bugs.
+    # Near-tie changes can affect top-1 equality and top-10 overlap.
     flips = sum((reference[i] - reference[j]) * (actual[i] - actual[j]) <= 0
                 for i in range(len(actual)) for j in range(i)
                 if abs(reference[i] - reference[j]) > 2 * SCORE_ATOL)

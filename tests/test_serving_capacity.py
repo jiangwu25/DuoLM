@@ -1,4 +1,4 @@
-"""Open-loop overload accounting cannot hide failed or queued arrivals."""
+"""Test how open-loop benchmarks account for failed and queued requests."""
 import asyncio
 import unittest
 

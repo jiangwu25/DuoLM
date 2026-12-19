@@ -111,10 +111,10 @@ class GamesQuery:
 
 
 def chronological_contexts(user_id, events, *, split, known_item_ids, history_limit=10):
-    """Books chronology verbatim, with Games identities and a real test split.
+    """Apply the Books chronology rules to Games train, dev and test users.
 
-    Metadata checks occur after taking recent original events. Evaluation only
-    considers the final original time group; an invalid target never falls back.
+    Select recent events before checking metadata. Evaluation uses only the
+    final time group, so an invalid final target leaves the query unavailable.
     """
     _split(split)
     if user_split(user_id) != split:
@@ -169,7 +169,7 @@ def chronological_contexts(user_id, events, *, split, known_item_ids, history_li
 
 
 def select_cohorts(user_ids, *, caps=None, selector_count=2000):
-    """Original hash ordering with upper bounds; never borrow another split."""
+    """Apply the original hash ordering and cap each split independently."""
     caps = dict(DEFAULT_CAPS if caps is None else caps)
     if set(caps) != {"train", "dev", "test"}:
         raise ValueError("caps must specify all three splits")
@@ -431,10 +431,10 @@ def _validate_cohorts(cohorts, manifest, config):
 
 
 def load_dataset(data_dir, config=None, *, formal=True):
-    """Return (train, dev, items, cohorts, file_hashes); never open sealed test.
+    """Return (train, dev, items, cohorts, file_hashes) for training and development.
 
-    Each critical file is hashed once while parsing this first load/restore.
-    Query tuples and canonical catalog are then reused by training/evaluation.
+    The loader hashes each file once during parsing. Training and evaluation
+    reuse the parsed queries and catalog. Sealed test data has a separate loader.
     """
     root = Path(data_dir)
     manifest, manifest_sha = _read_json(root / "preparation-manifest.json")

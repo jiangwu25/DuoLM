@@ -1,8 +1,8 @@
-"""Portable, weights-only DuoLM inference artifacts; separate from full resume.
+"""Export, verify and load portable DuoLM inference checkpoints.
 
-Exports original trained tensors without optimizer state or private run config.
-Loading is offline and uses bundled public architecture/tokenizer files, never
-base-model weight downloads or historical source execution.
+The export contains trained weights and the configuration and tokenizer
+files needed for offline inference. Resuming training requires the original
+training checkpoint.
 """
 from __future__ import annotations
 
@@ -263,7 +263,7 @@ def verify_checkpoint(root, *, load_tensors=True):
         _require(_hex(provenance[key]), "invalid provenance hash")
     _require(type(provenance["checkpoint_step"]) is int and provenance["checkpoint_step"] > 0
              and provenance["historical_behavior_verified"] is False and provenance["full_resume_supported"] is False,
-             "inference artifact cannot claim full resume or unchecked historic equivalence")
+             "expected a positive step and false flags for full resume and historical behavior verification")
     sources = provenance["original_source_sha256"]
     _require(isinstance(sources, dict) and sources and all(re.fullmatch(r"[A-Za-z0-9_]+\.py", k) and _hex(v)
              for k, v in sources.items()), "source provenance must contain only source basenames and hashes")
@@ -301,11 +301,7 @@ def _copy_assets(path, output, spec, side):
 
 def export_checkpoint(checkpoint, config, output, *, b_model, a_model=None,
                       expected_checkpoint_sha256=None, model_card=None, license_file=None, notice_file=None):
-    """Convert a trusted owned training checkpoint, never its optimizer/config.
-
-    Original source/data digests remain provenance; they are not replaced with
-    public source hashes. Actual historical behavioral equivalence is separate.
-    """
+    """Export inference weights and preserve the training source and data hashes."""
     checkpoint, output = Path(checkpoint), Path(output)
     if checkpoint.is_dir():
         checkpoint /= "training.pt"

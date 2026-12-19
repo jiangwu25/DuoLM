@@ -1,4 +1,4 @@
-"""All downloads are small in-memory fixtures; never contact a remote service."""
+"""Test asset downloads with in-memory fixtures."""
 import contextlib
 import hashlib
 import io

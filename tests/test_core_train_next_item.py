@@ -68,7 +68,7 @@ def dataset(path, *, unavailable=False):
 
 
 def candidate_dataset(path, *, train_candidates=100, unavailable=False):
-    """Use the real converter with frozen source provenance and tiny cohorts."""
+    """Run the converter with fixed source provenance and small cohorts."""
     from duolm.prepare_candidate_ranking import prepare_candidate_ranking
     source = path.with_name(path.name + "-source")
     train, dev = dataset(source, unavailable=unavailable)
@@ -100,7 +100,7 @@ def candidate_dataset(path, *, train_candidates=100, unavailable=False):
 
 
 class TinyRanker(nn.Module):
-    """An injected integration-test model, never an available CLI recipe."""
+    """Model injected only by the integration tests."""
     def __init__(self):
         super().__init__()
         self.backbone = nn.Parameter(torch.tensor(.3))

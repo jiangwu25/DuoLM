@@ -1,9 +1,8 @@
-"""Optional FP32/SDPA next-item T inference with one prefix prefill.
+"""Score next-item teacher queries in FP32 with one SDPA prefix prefill.
 
-This module does not alter the ranker's forward, gradients, backend or weights.
-Callers supply an independent evaluation reader with identical frozen weights
-and SDPA already selected. Each physical candidate chunk gets its own full
-DynamicCache, cloned from the fixed prefix; no cache survives a scoring call.
+Use an independent evaluation reader with the same frozen weights as the
+ranker and SDPA already selected. Each candidate chunk gets a DynamicCache
+cloned from the fixed prefix. Caches are local to one scoring call.
 """
 from __future__ import annotations
 
@@ -41,8 +40,7 @@ def _input_assembly(ranker, value):
 def _backbone(reader):
     if not isinstance(reader, nn.Module) or reader.training:
         raise ValueError("teacher KV inference requires an eval reader")
-    # Switching an already compiled or live training backbone is deliberately
-    # unsupported. No config/backend mutation occurs anywhere in this module.
+    # Use an uncompiled evaluation reader configured for SDPA.
     if hasattr(reader, "_orig_mod"):
         raise ValueError("compiled reader wrappers are unsupported; supply an independent SDPA reader")
     backbone = getattr(reader, "model", reader)
@@ -50,9 +48,9 @@ def _backbone(reader):
         raise ValueError("compiled reader wrappers are unsupported; supply an independent SDPA reader")
     config = getattr(backbone, "config", None)
     if config is None or config.model_type != "qwen3" or not hasattr(backbone, "layers"):
-        raise ValueError("teacher KV inference supports a real HF Qwen3 reader only")
+        raise ValueError("teacher KV inference requires a Hugging Face Qwen3 reader")
     if backbone.training or config._attn_implementation != "sdpa":
-        raise ValueError("supply an independent eval SDPA reader; the trainer backend is never switched")
+        raise ValueError("supply an independent eval SDPA reader")
     if any(module.training for module in backbone.modules()):
         raise ValueError("all reader modules must be in evaluation mode")
     if (getattr(config, "attention_dropout", 0) != 0 or getattr(config, "use_sliding_window", False)
@@ -61,8 +59,7 @@ def _backbone(reader):
     rope = getattr(config, "rope_scaling", None)
     if rope and rope.get("rope_type", rope.get("type", "default")) != "default":
         raise ValueError("non-default RoPE needs separate prefix-sharing validation")
-    # Explicit cache_position is required by the 4.57.x Qwen3 API. Reject an
-    # unknown API instead of silently relying on an incorrect inferred offset.
+    # Qwen3 in Transformers 4.57.x uses cache_position for the prefix offset.
     if "cache_position" not in inspect.signature(backbone.forward).parameters:
         raise ValueError("unsupported HF Qwen3 cache API: explicit cache_position is required")
     return backbone
@@ -364,7 +361,7 @@ class TeacherPrefixKVScorer:
         config = getattr(backbone, "config", None)
         if (not isinstance(reader, nn.Module) or hasattr(reader, "_orig_mod") or hasattr(backbone, "_orig_mod")
                 or config is None or config.model_type != "qwen3" or not hasattr(backbone, "layers")):
-            raise ValueError("teacher source requires an uncompiled real HF Qwen3 backbone")
+            raise ValueError("teacher source requires an uncompiled Hugging Face Qwen3 backbone")
         if any(module.training for module in reader.modules()):
             raise ValueError("teacher source must stay in evaluation mode")
         if (getattr(config, "attention_dropout", 0) != 0 or getattr(config, "use_sliding_window", False)

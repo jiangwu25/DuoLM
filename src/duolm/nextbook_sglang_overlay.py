@@ -27,7 +27,7 @@ MANIFEST = "mixlm_nextbook_overlay.json"
 PATCH_FILE = "sglang-nextbook.patch"
 RUNTIME_MODULE = "duolm.nextbook_score_head"
 
-# Recorded from the previously validated installation, not a nearby release.
+# Source hashes from the validated SGLang 0.5.21 installation.
 EXPECTED_SOURCE_SHA256 = {'srt/arg_groups/attention_hook.py': 'f8dbe17da1c928f356ac33d31b2c3427718b1ec52098cdcfadf40acf7292d10b',
  'srt/layers/attention/flashinfer_backend.py': '5c8baba0d14eeca4c9d4bef8674318be1697b0160f105224282cd4aa27575810',
  'srt/layers/logits_processor.py': 'cfa7d5aaf8b37078a956c2fefd61ca0f069b6a4159f97e0e618c0f0ddf0b4ea9',
@@ -352,7 +352,7 @@ def install_overlay(source_package, output):
                 "arithmetic_source_sha256": arithmetic_source_hashes(),
                 "support_source_sha256": support_source_hashes(),
                 "prefix_cache": False, "carrier": "private_raw_scalar_v1",
-                "limitations": ["Source installation is not GPU validation", "Reference arithmetic is opt-in",
+                "limitations": ["Validate GPU execution separately after installation", "Reference arithmetic is opt-in",
                                 "TP/PP=1, uncached prefill-only MIS or causal scalar requests"]}
     (output / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return verify_overlay(output)

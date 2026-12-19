@@ -294,12 +294,10 @@ class GroupRanker(nn.Module):
         return self.b.get_input_embeddings()(ids)
 
     def prepare_item_tokens(self, items):
-        """Pre-tokenize V3 canonical A items without retaining learned values.
+        """Cache token IDs for the full V3 catalog on CPU.
 
-        This dedicated CPU cache is not the bounded prompt LRU: a complete
-        catalog remains available after preparation. V1's rating-dependent A
-        content is deliberately left on its original path instead of silently
-        reusing V3 IDs or multiplying the full catalog into six copies.
+        This cache is separate from the bounded prompt LRU. V1 tokenizes items
+        on demand because its encoder input depends on the user's rating.
         """
         if self.variant != "V3":
             raise ValueError("catalog token preparation currently supports V3 only")
@@ -393,7 +391,7 @@ class GroupRanker(nn.Module):
                 raise ValueError("production flex_attention requires CUDA; use bounded sdpa for CPU reference")
             return layout.block_attention_mask(device=device)
         if layout.token_count > self.dense_reference_limit:
-            raise ValueError("dense reference mask is too large; select sparse flex_attention, not an L-squared fallback")
+            raise ValueError("dense reference mask is too large. Use sparse flex_attention")
         return layout.dense_attention_mask(dtype=dtype, device=device)
 
     def _run(self, backbone, inputs, layout):

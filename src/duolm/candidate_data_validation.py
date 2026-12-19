@@ -1,8 +1,8 @@
-"""Validate independent train and evaluation candidate identities.
+"""Validate train and evaluation candidate sets against their manifests.
 
-The legacy random-only preparation stays valid. New preparations separately
-bind preserved mixed training groups and the already evaluated random dev
-pool; changing the model seed never silently changes either sampler.
+Legacy preparations use random sampling for both splits. Mixed training
+groups and the random dev pool have separate sampling records. With an
+explicit candidate seed, both samplers are independent of the model seed.
 """
 from __future__ import annotations
 
@@ -117,11 +117,11 @@ def _split_provenance(manifest, *, seed, train_policy):
 
 
 def validate_candidate_preparation(manifest, config, files, train, dev):
-    """Check manifest against loader hashes and RecommendationQuery sequences.
+    """Check the manifest against loader hashes and RecommendationQuery sequences.
 
     ``files`` accepts the trainer's ``train/dev/catalog/cohorts`` SHA mapping
-    or the preparation's explicit four filenames. File hashing and query
-    parsing occur in the caller so this validator cannot read test labels.
+    or the preparation's four filenames. The caller hashes the files and
+    parses the train and dev queries.
     """
     data = config["data"]
     if config.get("schema_version") != PROTOCOL:

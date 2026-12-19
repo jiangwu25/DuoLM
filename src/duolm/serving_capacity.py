@@ -110,7 +110,7 @@ def summarize_capacity(records, config, *, elapsed_seconds, backlog_samples):
         'all_arrivals_settled': True, 'performance_gate_passed': passed,
         'adequate_single_replay_duration_and_count': enough,
         'capacity_accepted': passed and enough,
-        'scope': 'Single open-loop replay; three independent accepted replays and numerical validation are required for a capacity claim',
+        'scope': 'Single open-loop replay. Reporting capacity requires three independent accepted replays and numerical validation.',
     }
 
 
@@ -121,8 +121,8 @@ async def open_loop_replay(requests, send, config, *, sink=None):
     the load generator; schedule lag and planned-arrival latency include that
     interference. The first timeout/error prevents further dispatch immediately.
     Queued and future arrivals are marked aborted. Already dispatched requests
-    settle without replacement. Cancellation does not prove GPU cancellation;
-    callers must verify backend idle or restart it before any subsequent replay.
+    settle without replacement. GPU work may continue after cancellation.
+    Before replaying, verify that the backend is idle or restart it.
     """
     config.validate()
     if not requests:

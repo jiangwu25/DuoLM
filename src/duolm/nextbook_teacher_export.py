@@ -1,10 +1,7 @@
 """Export the frozen full-text next-book teacher, without its training split.
 
-Only owned checkpoint tensor data are deserialized (weights_only, CPU). Public
-weights are neither loaded nor downloaded: the native config constructs B and
-strict checkpoint loading supplies every B/head parameter. Absent training
-bytes remain explicitly unverified; archived hashes are provenance, not a fresh
-training-data verification.
+Build B from its config and load the reader and scoring head from the
+checkpoint on CPU with weights_only=True. Preserve the training data hashes.
 """
 from __future__ import annotations
 
@@ -72,8 +69,6 @@ def _snapshot_metadata(root, spec):
 
 def _provenance(path, checkpoint, receipt, identity):
     if path is None:
-        # Public checkpoints carry their own source/data identities and exact
-        # training.pt checksum. No private backup or archive receipt is needed.
         record = _record(checkpoint.parent / "manifest.json")
         return {"record": record, "evidence": {"kind": "local_checkpoint_manifest",
                 "checkpoint_sha256": receipt["files"]["training.pt"]["sha256"]}}, {}

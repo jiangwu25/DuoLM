@@ -1,7 +1,7 @@
 """Independent causal PyTorch score references using the same offline inputs.
 
 FP16 B / FP32 head is the serving-parity reference. FP32 B / FP32 head is also
-reported as a numerical diagnostic; these references do not evaluate accuracy.
+reported as a numerical diagnostic.
 """
 from __future__ import annotations
 

@@ -84,7 +84,7 @@ def _verify_workload_source(args, export, workload):
 
 
 def select_requests(workload, candidate_count=None, fp32_groups=None):
-    """Choose coverage by workload order only, never by scores or labels."""
+    """Filter requests by candidate count and take the first matching groups for FP32."""
     if candidate_count is not None and (type(candidate_count) is not int or candidate_count not in (10, 50, 100)):
         raise ValueError("candidate_count must be 10, 50, 100 or None")
     rows = [row for row in workload["requests"]

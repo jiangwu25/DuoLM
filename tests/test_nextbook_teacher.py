@@ -1,4 +1,4 @@
-"""Tiny real Qwen3 tests for the separate full-text next-book teacher path."""
+"""Test the full-text next-book teacher with a small Qwen3 model."""
 import copy
 import importlib.util
 import json

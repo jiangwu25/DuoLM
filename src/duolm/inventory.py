@@ -1,9 +1,7 @@
-"""Freeze Books item membership from the official 5-core CSV's ID column.
+"""Build the Books inventory from the official 5-core interaction data.
 
-This preserves the original experiment's catalog filter: every distinct
-parent_asin in Books.csv.gz. No rating, timestamp, or user-to-item association is
-used to choose items. The upstream file is itself a 5-core interaction dataset;
-this is not the set of all Books metadata records.
+The inventory contains every distinct parent_asin in Books.csv.gz.
+Only this column determines membership.
 """
 from __future__ import annotations
 

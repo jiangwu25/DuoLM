@@ -1,4 +1,4 @@
-"""Offline producer/restore tests; injected models never exposed by the CLI."""
+"""Test retrieval and recovery offline with test-only model injection."""
 import hashlib
 import json
 from pathlib import Path

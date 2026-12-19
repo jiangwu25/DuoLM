@@ -1,8 +1,7 @@
-"""Evaluate existing next-item T weights and cache new candidate-pool logits.
+"""Evaluate a next-item teacher checkpoint and cache candidate scores.
 
-The source checkpoint retains its original identity. Only model weights are
-restored; optimizer, RNG and training cursor are never restored into a run.
-Generated predictions and resumable cache shards belong outside Git.
+Evaluation loads model weights only and preserves the checkpoint identity.
+Keep predictions and resumable cache shards outside Git.
 """
 from __future__ import annotations
 
@@ -67,7 +66,7 @@ def inspect_checkpoint(checkpoint_dir, checkpoint_config, config, *, formal=True
     trainer.validate_config(source, formal=formal)
     trainer.validate_config(config, formal=formal, require_teacher_cache=False)
     if source.get("schema_version") not in {"books-next-item-v1", trainer.CANDIDATE_PROTOCOL, trainer.GAMES_CANDIDATE_PROTOCOL} or source["model"]["variant"] != "T":
-        raise ValueError("candidate teacher requires a next-item T checkpoint, never a star-rating checkpoint")
+        raise ValueError("candidate teacher requires a next-item T checkpoint (star-rating checkpoints are unsupported)")
     if config.get("schema_version") not in {trainer.CANDIDATE_PROTOCOL, trainer.GAMES_CANDIDATE_PROTOCOL}:
         raise ValueError("candidate teacher requires a target-guaranteed candidate ranking configuration")
     domain = trainer.config_domain(config)
@@ -76,7 +75,7 @@ def inspect_checkpoint(checkpoint_dir, checkpoint_config, config, *, formal=True
     if domain == "game" and (source["data"].get("train_candidates") != 8
             or source["data"].get("train_policy") != "mixed-history"
             or config["data"].get("train_candidates") != 8 or config["data"].get("train_policy") != "mixed-history"):
-        raise ValueError("Games requires an actual mixed8 T checkpoint for mixed8 distillation")
+        raise ValueError("Games distillation requires a mixed8 T checkpoint")
     b_identity = _verify_b(source, config, b_model_path)
     raw_manifest = json.loads((checkpoint_dir / "manifest.json").read_text())
     identity = raw_manifest.get("identity")
@@ -91,8 +90,7 @@ def inspect_checkpoint(checkpoint_dir, checkpoint_config, config, *, formal=True
         if not isinstance(values, dict) or not values or not all(trainer._hex_digest(v) for v in values.values()):
             raise ValueError("checkpoint requires complete source/data hash identities")
     manifest = trainer._checkpoint_manifest(checkpoint_dir, identity=identity)
-    # mmap keeps the original checkpoint's Adam storages off the working RAM
-    # path. No optimizer object is created or restored by this tool.
+    # Memory-map the checkpoint to avoid loading unused Adam tensors into RAM.
     payload = torch.load(checkpoint_dir / "training.pt", map_location="cpu", weights_only=True, mmap=True)
     state = payload.get("state")
     if payload.get("protocol") != trainer.training_protocol(identity) or payload.get("identity") != identity:
@@ -374,7 +372,7 @@ def _merge_cache(output, queries, items, teacher, shard_queries):
 
 
 def _qualification_comparison(reference, actual, query):
-    """Recompute the fixed score/probability gates, not a saved passed flag."""
+    """Recompute score, probability and ranking checks from candidate scores."""
     for values in (reference, actual):
         if (not isinstance(values, list) or len(values) != len(query.candidate_ids)
                 or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
@@ -407,11 +405,11 @@ def _small_qualification_file(path, *, allow_empty=False):
 
 def _prefix_kv_qualification(directory, *, config, teacher, train, identity, paths, hashes, stats,
                              runtime, kv_source_path=None):
-    """Bind actual train-mixed8 CUDA evidence to this producer and checkpoint.
+    """Verify prefix-KV scoring on the selected train-mixed8 queries.
 
-    This is a bounded qualification of selected real groups, not an assertion
-    that every training query has been compared or that throughput is accepted.
-    Only the small qualification files and KV module are newly hashed.
+    Check CUDA runtime, producer and checkpoint identities, then compare scores,
+    probabilities and ranks with the reference for each candidate chunk size.
+    Only the qualification files and KV module need new hashes.
     """
     from . import next_item_teacher_kv as kv_module
 
@@ -423,7 +421,7 @@ def _prefix_kv_qualification(directory, *, config, teacher, train, identity, pat
         raise ValueError("prefix-KV cache requires the qualified FP32 mixed8 T/Flex configuration")
     if (not isinstance(runtime, dict) or set(runtime) != {"torch", "transformers", "cuda", "gpu"}
             or any(not isinstance(value, str) or not value for value in runtime.values())):
-        raise ValueError("prefix-KV qualification requires real CUDA/runtime provenance")
+        raise ValueError("prefix-KV qualification requires PyTorch, Transformers, CUDA and GPU identifiers")
     if directory is None:
         raise ValueError("prefix-KV cache requires a train-mixed8 qualification directory")
     directory = Path(directory)
@@ -472,7 +470,7 @@ def _prefix_kv_qualification(directory, *, config, teacher, train, identity, pat
             or selection.get("cohort") != "train-mixed8" or selection.get("split") != "train"
             or selection.get("candidate_count") != 8
             or selection.get("policy") not in {"explicit-fixed-training-ids", "fixed-training-prefix"}):
-        raise ValueError("prefix-KV qualification requires actual fixed train-mixed8 query selection")
+        raise ValueError("prefix-KV qualification requires the fixed train-mixed8 query selection")
     by_id = {query.query_id: query for query in train}
     if (len(by_id) != len(train) or any(value not in by_id for value in ids)
             or (selection["policy"] == "fixed-training-prefix" and ids != [q.query_id for q in train[:len(ids)]])):
@@ -494,7 +492,7 @@ def _prefix_kv_qualification(directory, *, config, teacher, train, identity, pat
                 or row.get("tree_batch_query_ids") != batch_ids
                 or type(row.get("tree_batch_query_count")) is not int or row["tree_batch_query_count"] != len(batch_ids)
                 or not isinstance(row.get("chunks"), dict) or set(row["chunks"]) != {"1", "8", "16"}):
-            raise ValueError("prefix-KV qualification candidate/query order differs from actual train-mixed8")
+            raise ValueError("prefix-KV qualification candidate/query order differs from train-mixed8")
         for check in row["chunks"].values():
             if not isinstance(check, dict):
                 raise ValueError("prefix-KV qualification requires each chunk's numerical evidence")
@@ -528,7 +526,7 @@ def cache_checkpoint(checkpoint_dir, checkpoint_config, config, data_dir, output
     if scoring_backend == "prefix-kv":
         import transformers
         if torch.device(device).type != "cuda" or not torch.cuda.is_available():
-            raise ValueError("prefix-KV cache requires real CUDA qualification/runtime")
+            raise ValueError("prefix-KV cache requires an available CUDA device")
         runtime = {"torch": torch.__version__, "transformers": transformers.__version__,
                    "cuda": torch.version.cuda, "gpu": torch.cuda.get_device_name(torch.device(device))}
         qualification = _prefix_kv_qualification(qualification_dir, config=config, teacher=teacher,

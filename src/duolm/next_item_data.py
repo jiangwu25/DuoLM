@@ -1,7 +1,7 @@
-"""Chronological recommendation queries, distinct from the rating protocol.
+"""Build chronological next-item queries from train and dev records.
 
-Metadata never edits a user's timeline. Test identifiers may be selected, but
-this module deliberately has no API that loads or prepares test labels.
+Construct transitions before checking metadata. Test users are represented
+by IDs only.
 """
 from __future__ import annotations
 
@@ -192,10 +192,9 @@ class Cohorts:
 
 def select_cohorts(user_ids: Iterable[str], *, caps: Mapping[str, int] | None = None,
                    selector_count: int = 2_000) -> Cohorts:
-    """Select IDs only; the test IDs do not authorize reading their records.
+    """Select cohort IDs from the audited pool of eligible users.
 
-    `user_ids` must be the externally audited eligible identity pool. Insufficient
-    availability is an error, never silently repaired by borrowing another split.
+    Each split must contain enough IDs to meet its requested size.
     """
     caps = dict(DEFAULT_CAPS if caps is None else caps)
     if set(caps) != {"train", "dev", "test"}:
@@ -221,10 +220,10 @@ def select_cohorts(user_ids: Iterable[str], *, caps: Mapping[str, int] | None = 
 
 def load_timeline_csv(path: str | Path, user_ids: Iterable[str], *, split: str
                       ) -> dict[str, tuple[TimelineEvent, ...]]:
-    """Parse labels only after matching an explicitly authorized train/dev ID.
+    """Parse ratings and timestamps for the selected train or dev users.
 
-    Unknown ratings remain in the timeline. Missing identity or time prevents
-    lawful adjacency and therefore fails the selected cohort preparation.
+    Unknown ratings remain in the timeline. Missing item IDs or timestamps
+    prevent reconstruction of adjacent events and stop preparation.
     """
     _train_or_dev(split)
     allowed = set(user_ids)

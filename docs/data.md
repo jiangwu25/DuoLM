@@ -1,10 +1,10 @@
 # Data preparation
 
-Run commands from the repository root after installing the project. The commands
-below create data locally; this repository contains no real user histories,
-catalog dumps, model weights, or prepared evaluation labels. `data/` is ignored
-by Git. Downloading the complete official metadata takes several GB, and the
-catalog/index stages require substantial RAM, disk, and compute.
+After installation, run the commands from the repository root. They download
+model weights and build the catalog, user histories, and evaluation labels
+locally under `data/`, which Git ignores. The full metadata download takes
+several GB. Building the catalog and index also requires substantial RAM,
+disk space, and compute.
 
 The source is [Amazon Reviews 2023](https://amazon-reviews-2023.github.io/).
 Use its official 5-core rating-only CSVs and category metadata. Games additionally
@@ -43,14 +43,12 @@ python -m duolm.inventory \
   --output data/books/inventory
 ```
 
-The original Books inventory is the sorted unique `parent_asin` column of the
-official **5-core rating-only** `Books.csv.gz`. It is not every record in the
-metadata file. The recovered original preparation has 9,488,297 source rows and
-495,063 distinct item IDs. The inventory generator preserves its compact sorted
-JSON representation and records the input and output hashes. It reads no rating,
-timestamp, or user association for membership decisions; the upstream 5-core
-selection is already based on interactions, so this is not an independent
-metadata-only catalog. Metadata availability is checked afterward.
+The Books inventory is the sorted set of `parent_asin` values in the official
+**5-core rating-only** `Books.csv.gz`. The upstream 5-core filter defines
+membership through interactions. The inventory step reads only the item IDs,
+yielding 495,063 distinct items from 9,488,297 rows. It saves the sorted IDs
+as compact JSON and records the input and output hashes. Metadata availability
+is checked afterward.
 
 The downloader pins the original source bytes:
 
@@ -85,8 +83,8 @@ python -m duolm.build_next_item_assets stage \
 
 The catalog uses title, author, and description only. Rating averages, review
 text, and user associations are excluded from item text. One literal text
-prefix must fit both tokenizers' 512-token limits. Conflicting metadata records
-for the same parent ID fail rather than choosing one silently.
+prefix must fit both tokenizers' 512-token limits. Catalog construction
+stops if metadata records conflict for the same parent ID.
 
 The original 80/10/10 user split and deterministic cap ordering are preserved.
 Caps are 50,000 qualified train users, 5,000 dev identities, and 10,000 sealed
@@ -94,13 +92,13 @@ test identities, with a fixed 2,000-user dev checkpoint selector. Only train
 users are qualified from labels. Dev/test identities are frozen before measuring
 availability. Books does not read test labels during this pipeline.
 
-Chronology is constructed before metadata checks; missing content never joins
-nonadjacent events into a new transition. Histories contain at most 10 events,
-while candidate exclusions cover **all** earlier items. At most five temporal
-quantile queries are selected per train user. Only the final original time group
-is considered for each dev user; an invalid final transition is not replaced by
-an earlier valid one. Unavailable dev users
-remain explicitly recorded and count in the original evaluation denominator.
+The pipeline checks metadata after identifying adjacent events. Missing
+content invalidates a transition without changing the event order.
+Histories contain at most 10 events, while candidate exclusions cover
+**all** earlier items.
+Training uses at most five temporal quantile queries per user. Development
+uses only each user's final time group. Users with an invalid final transition
+are marked unavailable and remain in the evaluation denominator.
 
 ### Encode the catalog and retrieve using history only
 
@@ -133,8 +131,8 @@ configuration, code, and input hashes.
 `mixed8/train.jsonl` contains the target, four random unobserved items, and three
 items sampled from the legal history-retrieval pool. Candidate order is shuffled
 deterministically. `mixed8/dev.jsonl` is the original **retrieved-100** protocol:
-the target can be absent and those misses are retained. This source is needed
-for the original teacher-training protocol; do not report it as random-100.
+the target can be absent and those misses are retained. The teacher uses this
+split during training.
 
 ### Freeze the student/evaluation candidate protocol
 
@@ -157,7 +155,7 @@ evaluation reference: one target plus 99 uniformly sampled unobserved items.
 The sampler excludes every previous item, uses independent per-query sampling
 and ordering RNGs, and binds the complete policy and source manifests. Evaluate
 models on the same `candidates` directory when comparing fixed-candidate ranking
-quality. Random-100 and retrieved-100 metrics answer different questions.
+quality. Report random-100 and retrieved-100 metrics separately.
 
 ## Video Games
 
@@ -198,27 +196,25 @@ python -m duolm.build_games_assets materialize \
 
 Games catalog membership comes from the official 5-core item identities.
 Canonical content contains title, categories, features, and description.
-The first-observation sidecar is the earliest **raw 0-core** timestamp for each
-item; the 5-core timestamp is not substituted. Every candidate must have been
-observed by the query cutoff. Timestamps must be Unix milliseconds. The same
-split/cap namespaces and chronological rules used for Books are preserved.
+Both the 5-core ratings and the 0-core reviews must use Unix milliseconds.
+The first-observation sidecar records each item's earliest **raw 0-core**
+timestamp. Every candidate must have been observed by the query cutoff.
+Games uses the same split and cap namespaces and chronology rules as Books.
 
 Games retrieves only for training. Training groups contain one target, four
 random time-legal contrasts, and three retrieved time-legal contrasts; dev/test
 groups contain the target and 99 random time-legal contrasts. Users without a
 legal final target or sufficient candidate pool remain in the dev/test
-denominator, with an explicit unavailability reason. No easier query replaces
-their fixed final query.
+denominator, with an explicit unavailability reason.
 
-The Games context/materialization stage prepares and seals test labels in
-`sealed-test.jsonl`. Normal training/development loading never opens that file.
-Final test loading is an explicit operation bound to the preparation identity;
-it is not a development-time model-selection input.
+The Games pipeline stores test labels in `sealed-test.jsonl` separately
+from training and development data. Training and development leave this
+file sealed. After checkpoint selection, use the final test loader with
+the frozen preparation identity.
 
-The Games downloader checks the following original source hashes recovered from
-the experiment's verified source-byte archive record. The builders bind the
-source bytes into the frozen preparation manifests, and subsequent runs reject
-changes. A fresh public download must match these values before it is accepted.
+The Games downloader verifies each file against the SHA-256 hashes from
+the original experiment archive. The preparation manifests record these
+hashes so subsequent runs can detect and reject changed inputs.
 
 | Source | SHA-256 |
 | --- | --- |
@@ -228,7 +224,7 @@ changes. A fresh public download must match these values before it is accepted.
 
 ## Verification and recovery
 
-Run the offline contracts and tiny end-to-end preparation smoke:
+Run the offline data preparation tests from the repository root.
 
 ```bash
 python -m pytest -q \
@@ -239,18 +235,13 @@ python -m pytest -q \
   tests/test_public_data_pipeline.py
 ```
 
-The smoke creates synthetic rows, builds item inventories/catalogs/cohorts,
-encodes with a tiny injected CPU model, performs actual retrieval, and freezes
-candidate sets. It verifies missing-user accounting and sealed-label separation.
-It validates execution and data contracts; it does not reproduce paper scores.
-For a small real CPU run, the encoder CLI supports `--device cpu
---compute-dtype float32`; changing dtype changes the recorded preparation
-identity and must not be called an exact BF16 replay.
+The end-to-end test builds inventories, catalogs, and cohorts from synthetic
+records. It encodes items with a small CPU model, retrieves candidates, and
+freezes candidate sets. It checks missing-user accounting and test-label isolation.
+For a small CPU run on real data, pass `--device cpu --compute-dtype float32`
+to the encoder. The manifest records the compute dtype.
 
 Keep completed manifests with their data. Catalog/cohort and index/retrieval
-phases verify completed outputs on rerun; Books context assembly uses a fresh
-output directory. A checksum/configuration mismatch is an error, not a request
-to silently regenerate data. Use a new output directory for changed inputs or
-protocols. The historical protocol strings, hash namespaces, and seed 17 are
-intentional scientific identities even though the public Python package is
-named `duolm`.
+phases verify completed outputs on rerun. Use a fresh directory for Books
+context assembly and whenever inputs or protocols change. Keep the protocol
+identifiers, hash namespaces and seed 17 fixed for reproducibility.

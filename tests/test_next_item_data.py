@@ -1,4 +1,4 @@
-"""Synthetic recommendation data tests; no existing data or test labels read."""
+"""Test next-item data handling with synthetic recommendation records."""
 from dataclasses import replace
 import csv
 import hashlib

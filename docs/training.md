@@ -1,10 +1,9 @@
 # Training and evaluation
 
 Install the package and prepare the frozen inputs described in [data.md](data.md).
-The public training commands use pinned public Qwen revisions, local atomic
-checkpoints, and no external backup or launch service. Full training uses CUDA
-and FlexAttention; the offline CPU tests use tiny randomly initialized Qwen
-models and do not represent the paper's quality or speed.
+Training uses pinned Qwen revisions, CUDA and FlexAttention. Each run saves
+checkpoints locally. The offline CPU tests use tiny, randomly initialized
+Qwen models.
 
 ## Books
 
@@ -12,8 +11,8 @@ The teacher and student use the same eight-candidate mixed-history training
 protocol. The original teacher preparation (`data/books/mixed8`) contains
 retrieved development candidates. The student preparation
 (`data/books/candidates`) preserves the mixed8 training groups and uses the
-frozen target-guaranteed random100 evaluation groups. These evaluation protocols
-must not be compared as if they were the same task.
+frozen target-guaranteed random100 evaluation groups. Use the
+student's development groups for a matched comparison.
 
 1. Train the full-text teacher with the paper's Books teacher recipe:
 
@@ -23,12 +22,9 @@ must not be compared as if they were the same task.
      --data-dir data/books/mixed8 --output runs/books-teacher --device cuda
    ```
 
-   `configs/books/teacher.json` derives from the original mixed8 teacher recipe.
-   It is not the separate random100 teacher-training experiment. The paper's
-   frozen Books teacher is the step-4000 checkpoint. A new run writes
-   `checkpoints/step-00004000` at that boundary; keep its accompanying manifest
-   and `resolved-config.json` together. Automatic checkpoint selection is
-   separately recorded in `best_checkpoint.json`.
+   The paper uses the Books teacher at step 4,000. Keep the manifest in
+   `checkpoints/step-00004000` with the run's `resolved-config.json`. The
+   automatic selector records its choice separately in `best_checkpoint.json`.
 
 2. Produce scalar teacher logits on the student's exact training groups:
 
@@ -57,13 +53,10 @@ must not be compared as if they were the same task.
    `--teacher-cache` resolves the cache file, records its teacher identity and
    SHA256 in the effective configuration, and writes `resolved-config.json` in
    the run directory. Row-level candidate order and semantic input hashes are
-   checked again before training. An already-bound config cannot silently
-   accept a different teacher or cache file.
+   checked again before training.
 
-The main Books recipe retains microbatch 1 and the original input assembly. The
-matched fast readout experiments have their own configurations under
-`configs/ablations`; their results should not be substituted for the main paper
-row. See [ablations.md](ablations.md).
+The main Books recipe uses microbatch 1 and the original input assembly.
+See [ablations.md](ablations.md) for the batched readout comparisons.
 
 For a matched teacher development score, use the student's candidate groups:
 
@@ -92,8 +85,7 @@ python -m duolm.train_next_item \
 ```
 
 Use the checkpoint path recorded in `runs/games-teacher/best_checkpoint.json`
-for the cache command below. `SELECTED_STEP` means that fixed selector's chosen
-step, not a step chosen using held-out evaluation results.
+for the cache command below. Replace `SELECTED_STEP` with the selected step number.
 
 ```bash
 python -m duolm.candidate_teacher cache \
@@ -109,14 +101,12 @@ python -m duolm.train_next_item \
 
 Prepared Games cohorts may be smaller than the caps when legal examples are
 unavailable. Use the actual sizes recorded by preparation in a copy of the
-Games config. Training checks them against the prepared cohort identities;
-it does not manufacture or silently skip users to fit a requested size.
+Games config. Training checks these sizes against the prepared cohorts.
 
 ## Selecting and reporting checkpoints
 
-Training opens only train and development records. The hash-defined selector
-is a fixed subset of development users; its NDCG@10 selects checkpoints. Full
-development results are reporting only and cannot replace that selection.
+Training selects checkpoints by NDCG@10 on a fixed, hash-defined subset of
+development users.
 
 Use `duolm.evaluate` with the run's resolved config and a checkpoint directory:
 
@@ -141,12 +131,9 @@ in the command above; matched teacher evaluation uses `--subset full-dev`.
 The Games reported development comparison uses the 3,000 users outside the
 selector (`--subset report`). `report` is the CLI default for an unspecified
 new reporting run, but pass the intended subset explicitly for reproduction.
-Every output records the subset, checkpoint hash,
-prediction file hash, metrics, and `selects_checkpoint: false`. This command
-restores model weights only, does not modify a training run, and never reads
-test labels. The report complement is development data; do not label it test.
-To evaluate a genuinely sealed test set, define and audit a separate reporting
-protocol after checkpoint selection is frozen.
+Each output records the subset, checkpoint and prediction hashes, metrics
+and `selects_checkpoint: false`. The evaluator restores weights only and
+reads development queries.
 
 ## Local interruption and resume
 
@@ -170,13 +157,8 @@ Remove the request file before an explicit resume.
 
 When moving a run, preserve the original best checkpoint as well as the latest.
 The loader validates or restores that best checkpoint before any further
-updates. Full resume from an original research checkout is intentionally not
-silently compatible with the cleaned public source: source and configuration
-hashes have changed. Do not edit manifests or disable identity checks to force
-it. Use the explicit weights-only export path with its documented checks, or start a
-fresh public run. The standalone student evaluator also requires matching
-public training source. Model state-dict keys and scientific schema
-and hash namespaces remain unchanged by the package rename.
+updates. Resume and `duolm.evaluate` require the original source and config.
+For inference with another checkout, [export the weights](checkpoints.md).
 
 ## Offline verification
 
@@ -184,9 +166,8 @@ and hash namespaces remain unchanged by the package rename.
 python -m unittest discover -s tests -p 'test_core_*.py' -v
 ```
 
-The CPU pipeline test exercises real tiny Qwen modules through teacher training,
+The CPU pipeline test uses small Qwen models through teacher training,
 cache creation, student KD, exact interrupted/resumed model and optimizer
 states, and all three evaluation subsets. Separate tests check packed causal
 masks, candidate isolation, losses, bridge calibration, readouts, cache integrity
-and corrupted-checkpoint rejection. CUDA-only numerical tests are skipped on a
-CPU-only machine; a GPU training or throughput claim requires an actual GPU run.
+and corrupted-checkpoint rejection. CUDA tests run when a GPU is available.

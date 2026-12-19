@@ -1,9 +1,10 @@
-"""CPU-only, three-phase formal Games preparation: stage, contexts, materialize.
+"""Prepare Video Games data on CPU in three phases.
 
-Stage derives first observations exclusively from the full raw 0-core reviews.
-Contexts freezes the Books chronology before candidate availability checks and
-exports only target-free training retrieval inputs. Materialize consumes actual
-content retrieval and freezes mixed8 training, random100 dev and sealed test.
+Stage finds each item's first observation in the raw 0-core reviews.
+Contexts applies the Books chronology rules before checking candidate
+availability and exports target-free training inputs for retrieval.
+Materialize builds mixed8 training groups from retrieval results and
+random100 groups for development and sealed testing.
 """
 from __future__ import annotations
 
@@ -93,8 +94,7 @@ def _bound_text(path):
         decompressed = gzip.GzipFile(fileobj=buffered) if path.suffix == ".gz" else buffered
         with io.TextIOWrapper(decompressed, encoding="utf-8", newline="") as stream:
             yield stream, hashed
-            # Callers exhaust records. Reading a remaining tail would silently
-            # bind unparsed data, so require the parser to reach real EOF.
+            # Require the parser to consume all bytes covered by the source hash.
             if stream.read(1):
                 raise ValueError("source parser did not consume the complete frozen file")
     if _stat(path) != before:
@@ -308,7 +308,7 @@ def build_stage(raw_reviews, ratings, metadata, output, *, b_tokenizer, a_tokeni
 
 
 def build_contexts(stage, ratings, output, *, seed=17):
-    """Freeze fixed cohorts and original targets before real content retrieval."""
+    """Fix cohorts and chronological targets before content retrieval."""
     if seed != 17 or isinstance(seed, bool):
         raise ValueError("formal first-round Games candidate seed is 17")
     stage = Path(stage)
@@ -356,7 +356,7 @@ def build_contexts(stage, ratings, output, *, seed=17):
                 if sampler.available_count(context) < 7:
                     raise CandidateUnavailable("selected_train_query_has_less_than_seven_time_legal_contrasts")
         except CandidateUnavailable as error:
-            # Keep the quantile selection fixed. Never backfill an easier window.
+            # Skip this user if any selected time window lacks enough candidates.
             qualification[str(error)] += 1
             continue
         train_users.append(user)
@@ -445,7 +445,7 @@ def _read_contexts(path, expected, split):
 
 
 def materialize(context_stage, retrieval, retrieval_manifest, output, *, seed=17):
-    """Freeze actual retrieval mixed8 plus independent random100 dev/test."""
+    """Build mixed8 groups for training and independent random100 groups for dev and test."""
     if seed != 17 or isinstance(seed, bool):
         raise ValueError("formal first-round Games candidate seed is 17")
     root = Path(context_stage)
@@ -459,7 +459,7 @@ def materialize(context_stage, retrieval, retrieval_manifest, output, *, seed=17
             or provenance.get("first_seen_sha256") != files["first-seen.json"]
             or provenance.get("inputs_sha256") != files["retrieval-inputs.jsonl"]
             or not isinstance(provenance.get("retriever"), dict) or not provenance["retriever"]):
-        raise ValueError("Games materialization requires real frozen time-filtered history-only retrieval")
+        raise ValueError("Games materialization requires frozen time-filtered history-only retrieval")
     identity_inputs = {"context_manifest_sha256": context_sha, "retrieval_manifest_sha256": retrieval_manifest_sha,
                        "retrieval_results_sha256": provenance.get("results_sha256"), "seed": seed,
                        "code_sha256": {name: file_hash(Path(__file__).with_name(name))

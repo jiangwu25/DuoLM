@@ -1,8 +1,8 @@
-"""Freeze chronological train/dev groups from real, history-only retrieval.
+"""Build chronological train/dev groups using history-only retrieval.
 
-Two phases keep targets out of the retriever's input file. This entry point
-consumes a canonical item-text catalog and audited eligible user identities;
-it does not fabricate missing metadata, retrieval results, or test labels.
+The first phase uses the catalog and eligible user IDs to prepare retrieval
+inputs without targets. The second assembles candidate groups
+from the retrieval results.
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def file_hash(path):
 
 
 def _verify_inputs_unchanged(paths, expected):
-    """Do not publish provenance for files that changed while being consumed."""
+    """Verify that input hashes still match after processing."""
     for name, path in paths.items():
         try:
             current = file_hash(path)
@@ -186,7 +186,7 @@ def assemble_groups(stage, retrieval, retrieval_manifest, output, *, seed=17):
             or provenance.get("catalog_sha256") != manifest["files"]["catalog.json"]
             or provenance.get("results_sha256") != input_hashes["retrieval_results_sha256"]
             or not isinstance(provenance.get("retriever"), dict) or not provenance["retriever"]):
-        raise ValueError("retrieval must bind real results, history-only inputs, catalog and retriever identity")
+        raise ValueError("retrieval manifest must match the results, history-only inputs, catalog and retriever identity")
     items = json.loads((stage / "catalog.json").read_text())
     contexts = {split: _contexts(stage / (split + "-contexts.jsonl")) for split in ("train", "dev")}
     by_id = {context.query_id: context for split in contexts.values() for context in split}
@@ -245,7 +245,7 @@ def main(argv=None):
     cohort_input.add_argument("--cohorts", type=Path)
     cohort_input.add_argument("--eligible-user-ids", type=Path, help="audited eligible ID-only JSON array")
     contexts.add_argument("--output", type=Path, required=True)
-    assemble = subparsers.add_parser("assemble", help="freeze complete groups from actual retrieval results")
+    assemble = subparsers.add_parser("assemble", help="assemble candidate groups from retrieval results")
     assemble.add_argument("--stage", type=Path, required=True)
     assemble.add_argument("--retrieval", type=Path, required=True)
     assemble.add_argument("--retrieval-manifest", type=Path, required=True)

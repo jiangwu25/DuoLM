@@ -1,4 +1,4 @@
-"""Serving assets against tiny real Qwen3 backbones and frozen identities."""
+"""Test serving exports with small Qwen3 backbones and fixed model identities."""
 import copy
 import json
 from pathlib import Path
@@ -64,7 +64,7 @@ def fixture(root, *, tied=True, domain="book"):
                         shared_candidate_header=True, score_readout="candidate", attention_backend="sdpa",
                         max_encoder_packed_tokens=512, max_reader_packed_tokens=512, max_logical_tokens=512)
     model.bridge.set_reference(.37, {"source": "training_query_content", "items": 3, "content_hash": "0" * 64})
-    # Prove the export uses trained checkpoint values, not public initialization.
+    # Perturb the checkpoint weights so the test detects a fallback to initialization.
     with torch.no_grad():
         model.a.layers[0].mlp.down_proj.weight.add_(.025)
         model.b.embed_tokens.weight.mul_(1.7)

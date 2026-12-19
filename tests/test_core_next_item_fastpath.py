@@ -1,4 +1,4 @@
-"""Offline input-assembly proofs with real, tiny Qwen3 backbones.
+"""Test input assembly and numerical equivalence offline with small Qwen3 backbones.
 
 CPU is the default. From this repository, a CUDA-equipped Python environment can
 run the additional FP32/BF16 gate with:
@@ -7,8 +7,7 @@ run the additional FP32/BF16 gate with:
         python -B -m unittest tests.test_core_next_item_fastpath -v
 
 The CUDA gate uses the same SDPA MATH backend on both paths, with FP32 master
-weights. It does not replace the separate production FlexAttention BF16 gate or
-the required real 0.6B/H100 training and throughput benchmark.
+weights.
 """
 
 import copy
@@ -115,7 +114,7 @@ def ranker(variant="V3", readout="last_token", *, backbone_width_a=16, backbone_
         max_encoder_packed_tokens=2048, max_reader_packed_tokens=2048,
     )
     options.update(kwargs)
-    # Different A/B widths make the learned projection part of every proof.
+    # Different A/B widths exercise the learned projection.
     return GroupRanker(tiny_qwen(backbone_width_a), tiny_qwen(backbone_width_b),
                        TinyTokenizer(), FeedbackTokenizer(), **options)
 
@@ -130,7 +129,7 @@ class NoHostScalarReads(TorchDispatchMode):
 
 
 def assert_groupwise_deferred_arithmetic(test, device):
-    """Real loss kernels: ragged and effective32 cohorts, including staging."""
+    """Test loss computation and input staging for ragged batches and 32-query batches."""
     for lengths in ((2, 4, 3), (8,) * 32):
         positives = [index % count for index, count in enumerate(lengths)]
         rows = [torch.linspace(-.7, .9, count, device=device) + index * .01
@@ -166,8 +165,8 @@ def assert_groupwise_deferred_arithmetic(test, device):
                         test.assertEqual([call.args[0].shape for call in kl.call_args_list],
                                          [torch.Size((count,)) for count in lengths] if beta else [])
                         test.assertTrue(all(call.kwargs["reduction"] == "sum" for call in kl.call_args_list))
-                    # Exact equality is appropriate here: preserve kernel shape,
-                    # per-query temperature scaling and stack-then-mean order.
+                    # Both paths preserve kernel shapes, per-query temperature
+                    # scaling, and the order of stacking and averaging.
                     torch.testing.assert_close(expected["loss"], actual["loss"], atol=0, rtol=0)
                     test.assertTrue(actual["loss_finite"].item())
                     for metric in ("ce", "kd"):
@@ -552,7 +551,7 @@ class NextItemFastpathTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("MIXLM_FASTPATH_DIAGNOSTICS") in {"cpu", "cuda"},
                      "opt-in diagnostic: MIXLM_FASTPATH_DIAGNOSTICS=cpu or cuda")
 class NextItemFastpathRoundingDiagnostics(unittest.TestCase):
-    """Print attribution data; this diagnostic makes no accuracy-gate claim.
+    """Trace rounding differences across input assembly steps.
 
     Run the class alone, optionally selecting MIXLM_FASTPATH_DIAG_VARIANT=V1
     and MIXLM_FASTPATH_DIAG_READOUT=perceiver. It preserves AdamW lr=1e-5,
@@ -664,8 +663,7 @@ class NextItemFastpathRoundingDiagnostics(unittest.TestCase):
                                        backbone_width_a=width_a).to(self.device).train()
                         model.load_state_dict(initial, strict=True)
                         if mode == "old_batched_projection" and not isinstance(model.projection, torch.nn.Identity):
-                            # Replay the failed v1 shape change without adding a
-                            # production option or changing any weight/state key.
+                            # Replay the original batched projection.
                             project, bridge = model.projection.forward, model.bridge.forward
                             model.projection.forward = lambda states: states
                             model.bridge.forward = lambda states: bridge(project(states))
@@ -718,14 +716,13 @@ class NextItemFastpathRoundingDiagnostics(unittest.TestCase):
 class NextItemFastpathCudaTests(unittest.TestCase):
     """Explicit CUDA correctness gate; enabling it without CUDA is an error.
 
-    CUDA tolerances are proposed until this opt-in gate runs on the target GPU.
     BF16 checks every actual CE/KD gradient tensor with a 6% RMS criterion and
     global gradient RMS floor, in addition to the 6% full-parameter score VJP.
     AdamW update differences use 6% update RMS plus .003 * learning rate; first
     and second moments use 6% and 12% RMS bounds with global moment RMS floors.
     Only the mathematically null Perceiver K-bias slice has a separate physical
     AdamW update bound, coupled to its gradient-null and post-update function
-    checks. These numerical gates do not assert bitwise training equivalence.
+    checks.
     """
 
     @classmethod
@@ -810,9 +807,8 @@ class NextItemFastpathCudaTests(unittest.TestCase):
                 a = torch.cat((a[:width], a[2 * width:]))
                 b = torch.cat((b[:width], b[2 * width:]))
             if bf16:
-                # Compare updates themselves, so FP32 master-weight magnitudes
-                # cannot hide a wrong optimizer update behind a loose relative
-                # tolerance on the parameter's pre-existing value.
+                # Scale the tolerance to the update size, independently of the
+                # magnitude of the FP32 master weights.
                 bound = .06 * max(self.rms(delta_a), self.rms(delta_b)) + .003 * 1e-5
                 self.assertLessEqual(self.rms(delta_a - delta_b), bound, name)
             else:
@@ -834,9 +830,8 @@ class NextItemFastpathCudaTests(unittest.TestCase):
                                                rtol=3e-4, msg=f"{key} {name}")
 
     def assert_bf16_full_parameter_vjp(self, legacy, batched, expected, actual):
-        # Weighted scores prevent near-zero CE cancellations from making a
-        # relative BF16 criterion meaningless. Every trainable parameter enters
-        # this VJP; actual CE+KD gradients are also checked before AdamW below.
+        # Weight scores to limit cancellation in the BF16 VJP across all
+        # trainable parameters. Check CE+KD gradients separately before AdamW.
         def scalar(output):
             return sum((index + 1) * (group * torch.linspace(-.7, .9, len(group),
                                                            device=group.device)).sum()
@@ -918,10 +913,9 @@ class NextItemFastpathCudaTests(unittest.TestCase):
                     optimizer.step()
                 self.assertFalse(torch.equal(before[1]["b.embed_tokens.weight"],
                                              batched.b.get_input_embeddings().weight))
-                # Optimizer equivalence is checked jointly with the resulting
-                # function. Null Perceiver K-bias gradients have the FP32 AdamW
-                # caveat documented by the CPU test, so bitwise updates are not
-                # required for that invariant direction on CUDA either.
+                # Check model outputs after the update. As on CPU, AdamW can
+                # amplify FP32 roundoff in the zero-gradient Perceiver K-bias
+                # slice, so its updates use a separate tolerance.
                 lookups.clear()
                 with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16, enabled=bf16):
                     reference = legacy.loss(batch, items, teacher_scores=teachers, beta=.35, temperature=1.7)

@@ -1,4 +1,4 @@
-"""Scientific recipe boundaries independent of any private checkpoints."""
+"""Validate teacher, student, cache, and ablation configurations."""
 import json
 from pathlib import Path
 import unittest

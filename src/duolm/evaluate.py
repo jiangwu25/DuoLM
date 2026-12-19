@@ -1,8 +1,8 @@
 """Evaluate a saved DuoLM checkpoint on fixed development users.
 
-The selector is the hash-defined development subset used during training.
-The report subset is its disjoint development complement. This command never
-opens test labels or changes checkpoint selection, and restores weights only.
+Training selects checkpoints on a fixed, hash-defined subset of development
+users (selector). The remaining users form the report subset. Evaluation
+loads model weights only and leaves the selected checkpoint unchanged.
 """
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ def evaluate_checkpoint(checkpoint_dir, config, data_dir, output, *, device="cud
                  "source_sha256": trainer._file_hash(__file__),
                  "compute_dtype": trainer.inference_compute_dtype(config)}
     with _operation(output, phase="student-evaluation", identity=operation) as output:
-        # Recompute rather than trusting cached metrics; output files are atomic.
+        # Recompute metrics from predictions and write the results atomically.
         model = _model(config, device, model_factory)
         model.load_state_dict(payload["model"], strict=True)
         if config["model"]["variant"] != "T" and hasattr(model, "metadata"):

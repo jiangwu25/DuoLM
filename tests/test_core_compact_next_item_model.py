@@ -1,4 +1,4 @@
-"""Compact student interfaces against real, tiny Qwen3 causal backbones."""
+"""Test compact student interfaces with small Qwen3 causal backbones."""
 
 import copy
 from dataclasses import replace
@@ -303,7 +303,7 @@ class CompactRankerTests(unittest.TestCase):
         torch.manual_seed(901)
         # Match the production Qwen3 head width (128) in the CUDA gate. The
         # smaller CPU fixture's head_dim=32 failed autotuning in the pinned
-        # H100 runtime; that failure cannot validate the production shape.
+        # H100 runtime.
         reference = GroupRanker(backbone(256), backbone(256), Tokenizer(), Tokenizer(), variant=child_variant,
                                 m=1, a_readout=child_readout, resampler_layers=1, resampler_heads=8,
                                 shared_candidate_header=True,

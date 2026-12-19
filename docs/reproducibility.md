@@ -2,38 +2,39 @@
 
 ## Scope
 
-The release contains the recommendation model and its training, evaluation,
-and serving workflows. Model weights, prepared user histories, and teacher
-score caches are external artifacts; they are not bundled with the code.
-The paper's rating experiments and every historical baseline are outside
-this focused code release.
+This guide covers recommendation training, evaluation and serving.
+[Download the model weights](checkpoints.md), [prepare user histories](data.md)
+and [generate teacher scores](training.md) separately.
 
 ## Evaluation protocol
 
 Training uses mixed sets of eight candidates. Evaluation uses one observed
 target and 99 fixed, randomly sampled unobserved candidates. Negative sampling,
 candidate order, item content, visible feedback, and split membership are
-bound to preparation manifests and checkpoint identities. Do not regenerate
-negative candidates separately for competing methods.
+bound to preparation manifests and checkpoint identities. Use the same candidates
+for every method.
 
-Checkpoint selection uses 2,000 development users. The paper's Books table
-reports all 5,000 development users; it therefore includes the selection
-subset. The Video Games table reports the remaining 3,000 development users.
-Users who cannot be scored stay in the denominator with zero contribution.
-The paper's main recommendation table does not report the sealed test split.
+Both domains use 2,000 development users for checkpoint selection. The main
+recommendation table reports the following development cohorts.
 
-Training/configuration presets and matched ablation presets serve different
-comparisons. In particular, the main Books result and the later matched
-readout/distillation runs should not be combined as if they were a single run.
-Follow [the ablation guide](ablations.md) for the correct matched settings.
+| Domain | Users | Relation to checkpoint selection |
+| --- | ---: | --- |
+| Books | 5,000 | All development users, including the 2,000 selection users |
+| Video Games | 3,000 | Development users outside the selection subset |
+
+Users without a scorable query contribute zero to the cohort average.
+
+The main Books results and the [matched ablations](ablations.md) come from
+separate runs. Use the batched LastToken baseline for the readout and
+distillation comparisons.
 
 ## Serving measurements
 
 The recommendation serving comparison uses a frozen model and trace on one
 H100, 100 candidates per request, and request concurrencies 1, 8, 32, and 64.
-Reported throughput is candidate scores per second, not requests per second
-or generated tokens per second. End-to-end timing includes request preparation,
-process communication, queueing, model execution, and returned scores.
+Throughput is measured in candidate scores per second. End-to-end timing
+includes request preparation, process communication, queueing, model
+execution and score delivery.
 
 | Concurrency | Independent scoring | Shared history | Shared history + CUDA Graph |
 | ---: | ---: | ---: | ---: |
@@ -42,11 +43,10 @@ process communication, queueing, model execution, and returned scores.
 | 32 | 881.61 | 19,883.01 | 25,506.11 |
 | 64 | 851.48 | 24,953.95 | 26,403.98 |
 
-These values come from the paper's execution-ablation table. The three modes
-hold the item-vector representation and trained model fixed. Independent
-scoring also changes request scheduling and input preparation; the difference
-does not isolate attention arithmetic alone. Cross-request prefix caching is
-disabled. CUDA Graph gains are workload-dependent.
+The paper's execution ablation holds the trained model and item vectors
+fixed, with cross-request prefix caching disabled. The independent and
+shared modes also differ in scheduling and input preparation. Compare
+the two shared-history columns to measure the effect of CUDA Graphs.
 
 Use the pinned environment and source-checked overlay in [serving.md](serving.md).
 Run numerical checks before measuring speed and retain the actual software
@@ -58,5 +58,4 @@ latency distribution, and warmup policy with new measurements.
 Checkpoints save tensor state dictionaries. Exact training resume binds the
 source, configuration, data, teacher cache, optimizer state, and random state.
 Source changes can invalidate an old resume identity even when model weights
-have the same shapes. Do not disable those checks to resume an unrelated run.
-Protocol identifiers inside files are retained for format compatibility.
+have the same shapes. Protocol identifiers preserve file compatibility.

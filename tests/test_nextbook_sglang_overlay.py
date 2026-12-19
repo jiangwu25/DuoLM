@@ -1,4 +1,4 @@
-"""Source receipts and real pinned score hooks; CPU only, no SGLang import."""
+"""Test SGLang source verification and scoring hooks on CPU."""
 from __future__ import annotations
 
 import asyncio
@@ -175,8 +175,7 @@ class TestOverlay(unittest.TestCase):
                 overlay.activate_overlay(self.output)
 
 
-# Optional integration hooks use a publicly installed SGLang source package.
-# The normal CPU suite needs neither SGLang nor private experiment archives.
+# Only the optional integration tests need the installed SGLang source files.
 _spec = importlib.util.find_spec("sglang")
 SG21 = (Path(_spec.origin).parent if _spec is not None and _spec.origin
         else Path(__file__).parent / "_sglang_not_installed")

@@ -7,8 +7,8 @@ prefix length. The layout is usable during training: the prefix stays in the
 same autograd graph as all of its candidates.
 
 Dense masks are a small-input reference only. ``block_attention_mask`` builds
-FlexAttention block indices directly from intervals; it deliberately does not
-call ``create_block_mask``, which can allocate a token-by-token dense mask.
+FlexAttention block indices directly from intervals to avoid the dense
+token-by-token mask that ``create_block_mask`` can allocate.
 """
 
 from __future__ import annotations
@@ -165,9 +165,8 @@ class PackedTreeLayout:
     ):
         """Build a sparse FlexAttention BlockMask directly from interval geometry.
 
-        PyTorch without FlexAttention raises an explicit error. This API never
-        substitutes quadratic dense attention for a production packed batch.
-        The backend owns its block-scale reverse-index bookkeeping for backward.
+        This path requires PyTorch with FlexAttention. The backend maintains
+        block-level reverse indices for the backward pass.
         """
         try:
             from torch.nn.attention.flex_attention import BlockMask

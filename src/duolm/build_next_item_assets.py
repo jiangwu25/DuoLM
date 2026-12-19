@@ -1,8 +1,8 @@
-"""Build real public-catalog and train-qualified next-item assets on CPU.
+"""Build the Books catalog, user cohorts and chronological contexts on CPU.
 
-The catalog consumes an independent public item-ID inventory. The identity scan
-only reads user IDs; only original-train users have ratings/times parsed during
-qualification. Dev and test IDs are frozen before dev availability is measured.
+The catalog uses a separate item-ID inventory. The identity scan reads
+only user IDs. Qualification parses ratings and timestamps for training
+users only. Dev and test IDs are fixed before checking dev availability.
 """
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def _clean(value):
 
 
 def canonical_metadata(row):
-    """Whitelist title/author/description; never stringify arbitrary objects."""
+    """Extract the title, author and description from supported text fields."""
     title = _clean(row.get("title"))
     if not title:
         raise ValueError("metadata has no nonempty title")
@@ -87,7 +87,7 @@ def canonical_metadata(row):
 
 
 def clip_shared_prefix(text, b_tokenizer, a_tokenizer, *, limit=512):
-    """Freeze one common text prefix that fits both actual tokenizer budgets."""
+    """Select a common text prefix that fits both tokenizer budgets."""
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         raise ValueError("token limit must be a positive integer")
     b_ids = b_tokenizer.encode(text, add_special_tokens=False)
@@ -220,7 +220,7 @@ def build_catalog(metadata, item_inventory, output, *, b_tokenizer, a_tokenizer,
 
 
 def scan_user_identities(ratings):
-    """Never inspect an item's identity, rating, or timestamp in this phase."""
+    """Collect distinct user IDs and count rows using only the user_id column."""
     users, count = set(), 0
     with _open_text(ratings) as stream:
         reader = csv.DictReader(stream)
@@ -344,7 +344,7 @@ def build_cohorts(ratings, catalog, output, *, existing_cohorts=None, train_user
         raise ValueError("cohorts without completed manifest require explicit recovery")
     items = json.loads(Path(catalog).read_text())
     if not isinstance(items, dict) or not items:
-        raise ValueError("catalog must contain real item texts")
+        raise ValueError("catalog must be a nonempty mapping from item IDs to text")
     users, identity_audit = scan_user_identities(ratings)
     frozen = select_cohorts(users, caps={"train": 0, "dev": dev_users, "test": test_users},
                             selector_count=selector_users)

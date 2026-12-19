@@ -1,8 +1,8 @@
-"""Full-parameter shared-history recommendation training.
+"""Train a shared-history recommender with group CE or CE+KD.
 
-Prepared candidate groups are atomic softmax denominators; gradient
-accumulation normalizes by query count. Training uses group CE or CE+KD,
-selects checkpoints on fixed development users, and never opens test labels.
+Each candidate group defines one softmax denominator. Gradient accumulation
+normalizes by query count. A fixed subset of development users determines
+checkpoint selection. Test labels stay sealed.
 """
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def _hex_digest(value, length=64):
 
 
 def validate_local_snapshot(spec):
-    """A local path must prove the declared public revision, including weights."""
+    """Check local snapshot files, including weights, against the declared revision."""
     if "local_path" not in spec:
         return
     root = Path(spec["local_path"])
@@ -267,7 +267,7 @@ def _load_catalog(path, expected_sha256=None):
 
 
 def load_dataset(data_dir, config, *, formal=True):
-    """Open train/dev only. Test cohort IDs are declarations, not label access."""
+    """Load train and development data, with test users represented by IDs only."""
     if config_domain(config) == "game":
         from .games_data import load_dataset as load_games_dataset
         return load_games_dataset(data_dir, config, formal=formal)
@@ -320,11 +320,11 @@ def load_dataset(data_dir, config, *, formal=True):
     for query in (*train, *dev):
         required = {event.item_id for event in query.history} | set(query.candidate_ids) | {query.target_item_id}
         if not required <= items.keys():
-            raise ValueError("query catalog is incomplete; metadata cannot silently delete examples")
+            raise ValueError("query catalog is incomplete. Check history, candidate and target item IDs")
     files = {name: _file_hash(data_dir / filename) for name, filename in names.items()}
     files["catalog"] = _file_hash(catalog_path)
     if files != initial_hashes:
-        raise ValueError("prepared data changed while reading; parsed inputs cannot claim later hashes")
+        raise ValueError("prepared data changed while reading. File hashes differ from the initial snapshot")
     if formal or candidate_ranking:
         schemas = {"books-candidate-ranking-preparation-v1", "books-candidate-ranking-preparation-v2"} if candidate_ranking else {"books-next-item-preparation-v1"}
         if preparation.get("schema") not in schemas:
@@ -369,11 +369,10 @@ def load_dataset(data_dir, config, *, formal=True):
 
 
 def bind_teacher_cache(config, cache_path):
-    """Bind a completed cache before validation and checkpoint identity hashing.
+    """Bind a completed cache to a copy of the configuration before validation.
 
-    This changes a copy of a template configuration. A previously bound identity
-    or digest is immutable, so a substituted cache cannot silently resume a run.
-    Row coverage and semantic hashes are checked by load_scalar_teacher_cache.
+    Any existing teacher identity and cache digest must match.
+    load_scalar_teacher_cache checks row coverage and semantic hashes.
     """
     config = json.loads(json.dumps(config))
     if config.get("loss", {}).get("recipe") != "ce_kd":
@@ -404,7 +403,7 @@ def bind_teacher_cache(config, cache_path):
 
 
 def load_scalar_teacher_cache(path, queries, items, *, expected_teacher=None, domain="book"):
-    """Strict new-task scalar logits; old class probabilities are never accepted."""
+    """Load one scalar teacher logit per candidate and validate its query mapping."""
     path = Path(path)
     expected_cache_hash = _file_hash(path)
     # Completed generated caches store one query per line inside the original
@@ -628,10 +627,10 @@ class DeviceTeacherScores:
 
 
 class _PhaseTimer:
-    """Wall latency and optional CUDA event timeline, never GPU busy time.
+    """Measure wall time and optionally record elapsed time between CUDA events.
 
-    Events deliberately synchronize at the end only when requested. Their
-    elapsed interval includes CPU launch gaps and is not a kernel-only sum.
+    The CUDA interval includes gaps between CPU launches. Synchronization
+    occurs at the end of the interval only when event timing is enabled.
     """
     def __init__(self, device, *, cuda_events=False):
         self.started = time.perf_counter()
@@ -781,7 +780,7 @@ def train_update(model, queries, items, optimizer, *, microbatch_queries, clip,
 
 
 def module_probes(model):
-    """One matrix per learned module; cheap gradient/change evidence, not a full copy."""
+    """Track gradients and parameter updates using one parameter per learned module."""
     groups, names = {}, {}
     for name, parameter in model.named_parameters():
         module = name.split(".", 1)[0]
@@ -900,10 +899,9 @@ def evaluate(model, queries, items, *, expected_users, device, compute_dtype,
 
 
 def _capacity_evaluation(model, optimizer, dev, config, assessment):
-    """Probe one full configured eval batch with resident Adam and gradients.
+    """Probe one evaluation batch with Adam state and gradients resident.
 
-    Capacity receipts without an explicit evaluation override keep their
-    historical one-query scope. This does not change normal dev assessment.
+    The probe uses evaluation.microbatch_queries, which defaults to one.
     """
     microbatch = config["evaluation"].get("microbatch_queries", 1)
     _positive(microbatch, "evaluation.microbatch_queries", integer=True)
@@ -1057,11 +1055,10 @@ def _verify_best_checkpoint(path, *, identity, state):
 
 
 def restore_required_best(resume, output, state, *, identity):
-    """Bring the inherited best into a moved run before any new update.
+    """Restore the best checkpoint before resuming a run in a new directory.
 
-    Latest and best can be different checkpoints. A standalone latest is not
-    enough for final best reporting: restore the original best too, or fail now.
-    Existing destinations are validated and never replaced by this operation.
+    The best checkpoint can differ from the latest one. Validate existing
+    destinations in place and copy the original best checkpoint if missing.
     """
     pointer, step, score = (state.get(key) for key in ("best_checkpoint", "best_step", "best_ndcg"))
     if pointer is None:
@@ -1147,8 +1144,7 @@ def _validate_output_identity(output, *, resume, identity):
     if (not isinstance(manifest, dict) or manifest.get("protocol") != training_protocol(identity)
             or recorded_identity != identity):
         raise ValueError("resume output experiment identity differs from configuration/data/source")
-    # Identity alone is insufficient if the accompanying experiment record is
-    # damaged or was copied without its actual configuration.
+    # Verify the saved configuration against the recorded run identity.
     if not isinstance(manifest.get("config"), dict) or _digest(manifest["config"]) != identity["config_sha256"]:
         raise ValueError("resume output manifest configuration differs from its experiment identity")
 
@@ -1158,10 +1154,10 @@ def _validate_output_identity(output, *, resume, identity):
 def _run_training(config, data_dir, output, *, device="cuda", resume=None, model_factory=None,
                   formal=True, max_updates=None, acceptance_only=False, stop_request_file=None,
                   expected_training_identity=None):
-    """Run one frozen epoch; factory/max_updates support offline integration tests.
+    """Train for one epoch using the fixed development selector.
 
-    The public CLI always sets formal=True and offers no reduced-cohort or
-    toy-model option. Full-dev reports never choose or replace a checkpoint.
+    The public CLI runs in formal mode. Offline integration tests can supply
+    a model factory and limit the number of updates.
     """
     validate_config(config, formal=formal)
     if formal and torch.device(device).type != "cuda":

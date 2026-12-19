@@ -1,4 +1,4 @@
-"""Offline real-Qwen proofs for separate, portable weights-only artifacts."""
+"""Test portable, weights-only Qwen inference checkpoints offline."""
 from copy import deepcopy
 import json
 from pathlib import Path

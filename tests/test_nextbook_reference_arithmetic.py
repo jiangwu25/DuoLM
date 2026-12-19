@@ -1,4 +1,4 @@
-"""CPU arithmetic and direct-hook contracts; GPU serving parity is separate."""
+"""CPU arithmetic and direct-hook contracts."""
 import importlib.util
 import os
 from pathlib import Path

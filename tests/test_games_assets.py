@@ -1,4 +1,4 @@
-"""Games protocol contracts on small synthetic CPU fixtures, never real labels."""
+"""Test the Video Games protocol on CPU with synthetic fixtures."""
 from dataclasses import asdict, replace
 import csv
 import gzip

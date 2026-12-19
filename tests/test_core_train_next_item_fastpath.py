@@ -1,4 +1,4 @@
-"""Books and Games training fastpath invariants; CPU checks make no GPU capacity claim."""
+"""Books and Games training fastpath invariants."""
 import copy
 from contextlib import redirect_stdout
 from dataclasses import replace
@@ -243,8 +243,8 @@ class TrainerFastpathTests(unittest.TestCase):
                 dataset(root / "data")
                 train, _, items, cohorts, hashes = trainer.load_dataset(root / "data", cfg, formal=False)
                 cohorts["dev"] = [query.user_id for query in dev]
-                # Replace only hardware/loading guards. Real CPU Adam updates,
-                # assessment, serialization and acceptance branch still run.
+                # Mock validation, loading, and CUDA queries. Run the Adam update,
+                # assessment, serialization, and acceptance checks on CPU.
                 with patch.object(trainer, "validate_config", side_effect=lambda c, **_: None), \
                      patch.object(trainer, "load_dataset", return_value=(train, dev, items, cohorts, hashes)), \
                      patch.object(trainer.GroupRanker, "from_pretrained", return_value=model), \
@@ -547,9 +547,8 @@ class TrainerFastpathTests(unittest.TestCase):
                     for left, right in zip(first["scores"], second["scores"]):
                         torch.testing.assert_close(left, right, atol=3e-6, rtol=3e-4)
                     if readout == "perceiver":
-                        # A sizable nonuniform shift exercises K-bias invariance,
-                        # rather than only this platform's tiny Adam drift.
-                        # Restore it before the next real optimizer update.
+                        # Test K-bias invariance with a large nonuniform shift,
+                        # then restore the bias before the next optimizer update.
                         with torch.no_grad():
                             for model, reference in ((legacy, first), (fast, second)):
                                 bias = model.resampler.layers[0].attention.in_proj_bias

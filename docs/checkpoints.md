@@ -6,10 +6,9 @@ includes B and its head. Model tensors retain their original FP32 values and
 state keys. No optimizer, RNG, training cursor, raw reviews, user IDs, catalog,
 private paths or full training configuration is included.
 
-This format is separate from a resumable training checkpoint. Existing training
-resume and `duolm.evaluate --checkpoint-dir` retain their exact configuration,
-data and source checks. An old checkpoint cannot become a valid public full
-resume by replacing its source hashes. Its original hashes are provenance only.
+To [resume training](training.md#local-interruption-and-resume) or run
+`duolm.evaluate --checkpoint-dir`, use the training checkpoint with its
+original configuration, data and source checkout.
 
 ## Load and score new items
 
@@ -70,15 +69,13 @@ The default CPU SDPA path is useful for a small example. Full candidate groups
 can exceed its 4,096-token dense reference limit. On supported CUDA hardware use
 `load_ranker(path, device="cuda", attention_backend="flex_attention")`, the same
 shared-tree backend as training. The checkpoint manifest records the recommended
-compute dtype; loading itself does not change precision. A successful CPU example
-does not establish GPU throughput or reproduce benchmark metrics.
+compute dtype; loading itself does not change precision.
 
 ## Evaluate prepared development data
 
 The returned object is the ordinary `GroupRanker`. For labeled queries use its
 `loss` interface, or `duolm.train_next_item.evaluate` with prepared development
-queries, an explicit user cohort, item text, precision and packing limits. No
-historical private training manifest is required for these ordinary model calls.
+queries, an explicit user cohort, item text, precision and packing limits.
 
 For example, after preparing the public Books data as in [data.md](data.md):
 
@@ -113,9 +110,8 @@ For Games, use its artifact, `configs/games/student.json` and `data/games/mixed8
 Its reported table uses the disjoint report cohort: select users in
 `cohorts["dev"]` absent from `cohorts["checkpoint_selector"]`, label the output
 `report`, and retain BF16 inference. For a teacher evaluation, also preserve the
-teacher's specified shared-tree execution and strict math protocol. Recomputing
-metrics on new prepared inputs creates a new evaluation; preserve its artifact,
-data, subset and execution identities. Do not use test labels to select models.
+teacher's specified shared-tree execution and strict math protocol. Record the
+artifact, data, subset and runtime settings with each evaluation.
 
 ## Export an owned training checkpoint
 
@@ -158,8 +154,6 @@ candidate header and candidate-position scoring. Other ablations fail explicitly
 
 `provenance.json` contains the original checkpoint/manifest/config/identity/data
 identity hashes, step, source basenames and hashes, and conversion-source hash.
-It does not rewrite original source identities. `full_resume_supported` and
-`historical_behavior_verified` remain false: exact serialized-state preservation
-and tiny synthetic round-trip tests do not establish historical trained-model
-behavior or reproduce paper scores. Record any actual-checkpoint evaluation
-separately, with its explicit data and runtime protocol.
+The `full_resume_supported` and
+`historical_behavior_verified` flags remain `false`. To measure ranking quality,
+[run the development evaluation](#evaluate-prepared-development-data).

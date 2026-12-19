@@ -104,10 +104,10 @@ def _check_index_shard(root, record, *, expected_start, identity, dimension=None
 def export_index(catalog, output, *, tokenizer, model, device="cuda", batch_size=64,
                  shard_items=10_000, compute_dtype="bfloat16", model_identity=None,
                  max_item_tokens=512, max_new_shards=None, domain="book"):
-    """Encode each item exactly once, resuming only verified complete shards.
+    """Encode each item once and resume from verified, complete shards.
 
-    Batch size/dtype/shard boundaries are frozen on resume. An OOM propagates;
-    there is no hidden token truncation, dtype change, or automatic batch shrink.
+    Resuming requires the same batch size, dtype and shard boundaries.
+    An out-of-memory error stops the export with these settings intact.
     """
     import numpy as np
     import torch

@@ -1,4 +1,4 @@
-"""Real HF Qwen3 FP32 CPU regressions for optional T prefix-KV inference."""
+"""Test optional teacher prefix-KV inference with Qwen3 in FP32 on CPU."""
 from copy import deepcopy
 import importlib.util
 from types import SimpleNamespace
@@ -51,7 +51,7 @@ def pairs(cache):
     return [(layer.keys, layer.values) for layer in cache.layers]
 
 
-@unittest.skipUnless(HAS_TRANSFORMERS, "real HF Qwen3 tests require transformers")
+@unittest.skipUnless(HAS_TRANSFORMERS, "Qwen3 tests require transformers")
 class KVTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -218,8 +218,7 @@ class KVTests(unittest.TestCase):
                 self.assertEqual(result["logical_lengths"], [[len(prefix) + len(branch) for branch in branches]])
                 self.assertEqual(reader.config._attn_implementation, "sdpa")
                 self.assertFalse(reader.config.use_cache)  # ranker's declaration is retained.
-                # History-deletion diagnostics retain the exact empty-history
-                # instruction prefix, without fabricating a history entry.
+                # An empty history retains the instruction prefix.
                 empty = SimpleNamespace(history=(), candidate_ids=query.candidate_ids)
                 with torch.inference_mode():
                     empty_prefix, empty_branches = ranker._query_embeddings(empty, items)

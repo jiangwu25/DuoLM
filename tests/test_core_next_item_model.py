@@ -1,4 +1,4 @@
-"""Real randomly initialized Qwen3 proofs; no downloaded weights or training runs."""
+"""Test shared-history ranking with randomly initialized Qwen3 models."""
 
 import copy
 from dataclasses import replace
@@ -208,8 +208,7 @@ class GroupRankerTests(unittest.TestCase):
                 torch.testing.assert_close(actual, expected, rtol=0, atol=0)
             explicit, _ = v3._query_embeddings(changed, content, states, refs)
             self.assertEqual(len(prefix), len(explicit))
-            # Full construction proves unchanged native V3 feedback and every
-            # history/candidate position, not only isolated feedback lengths.
+            # Check native V3 feedback and every history and candidate position.
             parts, cursor = [v3._native(INSTRUCTION)], len(v3._native(INSTRUCTION))
             for index, event in enumerate(changed.history):
                 header = v3._native(f"History {index+1}:\nItem: ")
@@ -374,8 +373,7 @@ class GroupRankerTests(unittest.TestCase):
         return (torch.stack(differences).sum() / magnitude).sqrt().item()
 
     def _assert_cuda_bf16_variant(self, variant):
-        # Exercises the production module/checkpointing path with BF16
-        # activations and FP32 trainable parameters; no model is downloaded.
+        # Exercise checkpointing with BF16 activations and FP32 trainable parameters.
         torch.manual_seed(97)
         reference = GroupRanker(None if variant == "T" else backbone(64), backbone(64),
                                 None if variant == "T" else Tokenizer(), Tokenizer(),
@@ -407,12 +405,10 @@ class GroupRankerTests(unittest.TestCase):
             self.assertLess(ce_relative_error, .06)
         self.assertEqual(actual["statistics"]["reader_padding_tokens"], 0)
 
-        # Group CE removes the common-logit component. A random student's
-        # similar compressed candidates nearly cancel its parameter gradients;
-        # dividing backend roundoff by that tiny residual is ill-conditioned.
-        # FP32 CE already has exact all-parameter proofs above. Here a VJP with
-        # nonzero-sum readout weights measures the BF16 network Jacobian without
-        # that cancellation, while preserving the original .06 acceptance bound.
+        # Group CE removes the common-logit component. Similar compressed
+        # candidates can leave gradients too small for a stable relative error.
+        # A VJP with nonzero-sum readout weights avoids that cancellation
+        # when checking the BF16 Jacobian with a 6% tolerance.
         sparse.zero_grad(set_to_none=True)
         reference.zero_grad(set_to_none=True)
         with torch.autocast("cuda", dtype=torch.bfloat16):

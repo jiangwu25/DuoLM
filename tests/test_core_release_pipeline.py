@@ -1,4 +1,4 @@
-"""Offline CPU proof of the public teacher -> cache -> student -> evaluation flow."""
+"""Test teacher training, score caching, student training, and evaluation offline on CPU."""
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -98,7 +98,7 @@ class PublicPipelineTests(unittest.TestCase):
                 reports[subset] = report
             self.assertEqual(reports["selector"]["users"] + reports["report"]["users"], reports["dev"]["users"])
             self.assertEqual((root / "resumed" / "best_checkpoint.json").read_bytes(), selected_before)
-            # The deliberately invalid sealed test file from the fixture remains unread.
+            # Candidate preparation excludes the sealed test file.
             self.assertEqual((candidate_data / "test.jsonl").exists(), False)
             changed = deepcopy(bound)
             changed["loss"]["teacher_cache_sha256"] = "0" * 64

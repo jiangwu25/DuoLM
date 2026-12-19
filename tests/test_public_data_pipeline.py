@@ -1,7 +1,4 @@
-"""Tiny preparation smoke with real builders and a synthetic CPU encoder.
-
-No downloads, pretrained model weights, real user histories, or paper scores.
-"""
+"""Test data preparation with the production builders and a synthetic CPU encoder."""
 import csv
 import json
 from pathlib import Path

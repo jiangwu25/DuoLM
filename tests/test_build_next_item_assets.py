@@ -1,4 +1,4 @@
-"""Real-builder contracts on synthetic public rows, never existing test data."""
+"""Test catalog and user cohort construction with synthetic records."""
 import csv
 import json
 from pathlib import Path

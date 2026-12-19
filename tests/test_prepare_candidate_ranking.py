@@ -352,8 +352,8 @@ class CandidatePreparationTests(unittest.TestCase):
             preparation.prepare_candidate_ranking(self.source, self.root / "duplicate")
 
     def _mixed_reference(self):
-        # Materialize real 1+4 random+3 history-Top200 groups using the original
-        # sampler, rather than an eight-random stand-in.
+        # Sample one target, four random negatives, and three negatives
+        # from the top 200 items retrieved using the user's history.
         sampler = TrainingCandidateSampler(self.items, seed=17)
         train = []
         for query in self.queries["train"]:

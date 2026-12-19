@@ -174,9 +174,8 @@ class ActualQwen3EquivalenceTests(unittest.TestCase):
 
     @unittest.skipUnless(torch.cuda.is_available(), "CUDA required for compiled FlexAttention backward")
     def test_cuda_flex_mask_matches_sdpa_forward_and_parameter_gradients(self):
-        # This is the production-backend acceptance test, separate from the
-        # CPU semantic proof. No weights are downloaded. Multi-block lengths
-        # exercise query boundaries, sibling branches, and partial tail tiles.
+        # Multi-block lengths exercise query boundaries, sibling branches,
+        # and partial tail tiles on the CUDA backend.
         from transformers import Qwen3Config, Qwen3Model
 
         torch.manual_seed(442)
