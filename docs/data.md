@@ -43,14 +43,12 @@ python -m duolm.inventory \
   --output data/books/inventory
 ```
 
-The original Books inventory is the sorted unique `parent_asin` column of the
-official **5-core rating-only** `Books.csv.gz`. It is not every record in the
-metadata file. The recovered original preparation has 9,488,297 source rows and
-495,063 distinct item IDs. The inventory generator preserves its compact sorted
-JSON representation and records the input and output hashes. It reads no rating,
-timestamp, or user association for membership decisions; the upstream 5-core
-selection is already based on interactions, so this is not an independent
-metadata-only catalog. Metadata availability is checked afterward.
+The Books inventory is the sorted set of `parent_asin` values in the official
+**5-core rating-only** `Books.csv.gz`. The upstream 5-core filter defines
+membership through interactions. The inventory step reads only the item IDs,
+yielding 495,063 distinct items from 9,488,297 rows. It saves the sorted IDs
+as compact JSON and records the input and output hashes. Metadata availability
+is checked afterward.
 
 The downloader pins the original source bytes:
 
@@ -133,8 +131,8 @@ configuration, code, and input hashes.
 `mixed8/train.jsonl` contains the target, four random unobserved items, and three
 items sampled from the legal history-retrieval pool. Candidate order is shuffled
 deterministically. `mixed8/dev.jsonl` is the original **retrieved-100** protocol:
-the target can be absent and those misses are retained. This source is needed
-for the original teacher-training protocol; do not report it as random-100.
+the target can be absent and those misses are retained. The teacher uses this
+split during training.
 
 ### Freeze the student/evaluation candidate protocol
 
@@ -207,8 +205,7 @@ Games retrieves only for training. Training groups contain one target, four
 random time-legal contrasts, and three retrieved time-legal contrasts; dev/test
 groups contain the target and 99 random time-legal contrasts. Users without a
 legal final target or sufficient candidate pool remain in the dev/test
-denominator, with an explicit unavailability reason. No easier query replaces
-their fixed final query.
+denominator, with an explicit unavailability reason.
 
 The Games context/materialization stage prepares and seals test labels in
 `sealed-test.jsonl`. Normal training/development loading never opens that file.
@@ -242,15 +239,10 @@ python -m pytest -q \
 The smoke creates synthetic rows, builds item inventories/catalogs/cohorts,
 encodes with a tiny injected CPU model, performs actual retrieval, and freezes
 candidate sets. It verifies missing-user accounting and sealed-label separation.
-It validates execution and data contracts; it does not reproduce paper scores.
-For a small real CPU run, the encoder CLI supports `--device cpu
---compute-dtype float32`; changing dtype changes the recorded preparation
-identity and must not be called an exact BF16 replay.
+For a small CPU run on real data, pass `--device cpu --compute-dtype float32`
+to the encoder. The manifest records the compute dtype.
 
 Keep completed manifests with their data. Catalog/cohort and index/retrieval
-phases verify completed outputs on rerun; Books context assembly uses a fresh
-output directory. A checksum/configuration mismatch is an error, not a request
-to silently regenerate data. Use a new output directory for changed inputs or
-protocols. The historical protocol strings, hash namespaces, and seed 17 are
-intentional scientific identities even though the public Python package is
-named `duolm`.
+phases verify completed outputs on rerun. Use a fresh directory for Books
+context assembly and whenever inputs or protocols change. Keep the protocol
+identifiers, hash namespaces and seed 17 fixed for reproducibility.

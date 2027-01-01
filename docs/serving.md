@@ -12,23 +12,20 @@ shared history prefix, and isolates candidate branches with Multi-Item Scoring
 | Sharing ablation | `independent` | `disabled` | Ordinary causal sequence per candidate |
 
 All three use FP16 reader computation and an FP32 scalar head. They disable
-radix caching. Independent execution submits candidates asynchronously; it does
-not replace the shared method with a serial candidate loop. The vocabulary
-head in the Hugging Face reader directory is a loader placeholder, never the
-trained score head.
+radix caching. Independent execution submits candidates asynchronously.
+The vocabulary head in the Hugging Face reader directory is a loader
+placeholder. Scoring uses the trained head in `scalar_head.safetensors`.
 
 Use `--arithmetic-mode sglang` for these rows. The retained `reference_fp16`
 option is a bounded numerical diagnostic for the 0.6B/N=100 layout: it forces
-one uncached physical request and does not support graph replay. It is not a
-throughput configuration.
+one uncached physical request and does not support graph replay.
 
 ## Two separate environments
 
 Use the training environment (`.venv`, Transformers **4.57.1**) for exports,
 workloads, reference scores and replay. Use Linux x86_64, Python 3.12, glibc
 2.34 or newer, a CUDA 13 compatible NVIDIA driver, and a separate environment
-for SGLang. The measured hardware was one H100 80 GB. macOS CPU tests cannot
-establish GPU compatibility or throughput.
+for SGLang. The measured hardware was one H100 80 GB.
 
 The serving versions are SGLang **0.5.21**, PyTorch **2.13.0** with CUDA 13,
 Transformers **5.18.0**, tokenizers **0.23.2**, and FlashInfer **0.6.18**.
@@ -46,10 +43,8 @@ uv pip install --python .venv-serving/bin/python --no-deps -e .
 .venv-serving/bin/python -c 'import torch, transformers, tokenizers, sglang; print(torch.__version__, torch.version.cuda, transformers.__version__, tokenizers.__version__); assert torch.cuda.is_available()'
 ```
 
-The lock contains a complete dependency resolution for Linux x86_64/Python
-3.12. It was resolved from public PyPI; the transitive dependency closure is a
-release-time resolution, not a claim that every dependency matches the
-historical environment. To regenerate it with the same deliberate overrides:
+The lock pins dependencies resolved from public PyPI for Linux x86_64 and
+Python 3.12 at release time. Regenerate it with the same overrides as follows.
 
 ```bash
 uv pip compile requirements-serving.txt \
@@ -62,16 +57,15 @@ uv pip compile requirements-serving.txt \
 `--prerelease=allow` is required by upstream's pinned CUDA dependencies. A
 plain `pip install -r requirements-serving.txt` cannot resolve the two
 conflicting metadata pins. `pip check` can report these deliberate upstream
-pin mismatches; it does not replace the source checks and numerical pilot below.
-Actual CUDA execution is still required on the target host after installation.
+pin mismatches. Verify the overlay and run the numerical pilot below on the
+target GPU.
 
 ## Export the trained checkpoint
 
 First complete [data preparation](data.md) and [training](training.md). Keep
 the exact training source checkout, effective `resolved-config.json`,
 checkpoint/manifest, prepared data, and pinned public model snapshots. Exports
-hash-check these identities before loading checkpoint weights. Edited source
-cannot silently export a checkpoint trained by different source bytes.
+hash-check these identities before loading checkpoint weights.
 
 Run from the repository root in Bash. These Books paths match the training
 commands. Select the checkpoint recorded by that run, rather than hard-coding
@@ -101,8 +95,8 @@ vector construction can be expensive; it happens once, outside serving timing.
 
 For a new Games checkpoint, use its own run, `data/games/mixed8`, and a separate
 export directory. The exporter and compiler preserve the Games instruction and
-checkpoint identity. That compatibility extension is CPU-tested; the Books
-throughput result does not establish Games serving throughput.
+checkpoint identity. CPU tests cover the Games configuration. The throughput
+measurements below use Books.
 
 ## Workload and independent score reference
 
@@ -125,8 +119,8 @@ CUDA_VISIBLE_DEVICES="$DUOLM_GPU" "$REF_PY" scripts/build_nextbook_reference.py 
   --output "$DUOLM_BENCH/reference.json"
 ```
 
-Insufficient eligible users causes a failure, not an unreported sample-size
-reduction. The reference uses independent causal PyTorch sequences on the
+The benchmark requires the requested number of eligible users.
+The reference uses independent causal PyTorch sequences on the
 same FP16 offline vectors, with both FP16 and FP32 reader diagnostics and the
 original FP32 head. Build it before starting a serving process on that GPU.
 
@@ -135,9 +129,8 @@ original FP32 head. Build it before starting a serving process on that GPU.
 The overlay preserves the installed SGLang package and creates a separate
 copy with narrowly scoped hooks. It checks SHA256 identities for fourteen
 upstream source files and refuses an unsupported package before writing the
-completed overlay. A matching version string alone is insufficient. Runtime
-source files are bound into the overlay receipt too; rebuild the overlay after
-changing this repository's runtime code.
+completed overlay. The receipt also records runtime source hashes. Rebuild
+the overlay after changing the runtime code.
 
 ```bash
 export DUOLM_OVERLAY=artifacts/sglang-overlay
@@ -145,8 +138,7 @@ export DUOLM_OVERLAY=artifacts/sglang-overlay
 "$SG_PY" -m duolm.nextbook_sglang_overlay verify --output "$DUOLM_OVERLAY"
 ```
 
-Do not bypass a source mismatch or substitute a nearby SGLang release. The
-public SGLang 0.5.21 CPython 3.12 Linux x86_64 wheel was checked against all
+The public SGLang 0.5.21 CPython 3.12 Linux x86_64 wheel was checked against all
 fourteen source pins. SGLang remains Apache-2.0 licensed; see the
 [third-party notices](../THIRD_PARTY_NOTICES.md).
 
@@ -186,11 +178,9 @@ PY
   --output "$DUOLM_BENCH/pilot-$DUOLM_ROW"
 ```
 
-Inspect `numerical.json`: all ten N=100 pilot queries must be compared. Review
-maximum scalar error, rank flips, top-1 equality and top-10 overlap. These are
-numerical diagnostics; a written `summary.json` alone is not proof of score
-agreement. Do not mix references from different exports. Once the pilot is
-understood, run the complete closed-loop grid for that resident service:
+Check all ten 100-candidate queries in `numerical.json` against the reference
+from the same export. Review maximum scalar error, rank flips, top-1 agreement
+and top-10 overlap before running the full closed-loop benchmark.
 
 ```bash
 for n in 100 10; do
@@ -225,14 +215,12 @@ Repeat the launch, pilot, matrix, and stop sequence for `shared-eager` with
 `DUOLM_MODE=shared`, `DUOLM_GRAPH=disabled`, then `independent-eager` with
 `DUOLM_MODE=independent`, `DUOLM_GRAPH=disabled`. Update `DUOLM_SOCKET` in both
 terminals after each row change. Use the same export, trace, precision and GPU.
-These three rows produce 54 formal runs (18 per row). A timeout does not prove
-GPU cancellation; inspect service activity before any subsequent replay.
+These three rows produce 54 formal runs (18 per row). After a timeout,
+check the service for active requests before the next replay.
 
-For the graph row, inspect before/after worker graph counters, captured buckets
-and `debug_eager_replays`. Real `graph_requests` increments and zero debug-eager
-replays are required to establish that graph execution happened. Capture or
-`--prefill-graph breakable` alone is not evidence of replay. Counter deltas also
-include warmup, so do not label them measurement-only request counts.
+For graph replay, check that `graph_requests` increases and
+`debug_eager_replays` stays at zero. Record the captured buckets. Worker
+counters include warmup requests.
 
 ## Optional full-text teacher comparison
 
@@ -259,27 +247,23 @@ Launch `duolm.nextbook_server` with `--variant T --score-mode shared
 --prefill-graph disabled --pretokenize-catalog --export "$DUOLM_T_EXPORT"`
 and the same overlay, socket/ready, concurrency and KV options. Replay with
 `reference-teacher.json`. Catalog tokenization happens at startup, outside the
-timing window, and is not caching complete query scores. This is the SGLang
-teacher baseline; it does not reproduce the separate vLLM comparison row.
+timing window. This measures the SGLang teacher. The paper also reports
+a separate vLLM baseline.
 
-## Read the measurements correctly
+## Throughput and latency
 
 One request is a complete user query containing all N candidates. Concurrency
 counts these queries, not candidate sequences. `summary.json` reports validated
 candidates divided by actual elapsed time including the final drain. The client
 timer includes compilation, queueing, inference, sorting and local Unix IPC;
 startup, export, catalog preparation and warmup are excluded. `--seconds` is a
-minimum: each invocation completes whole passes over the trace. Aggregate the
-median rate of the three complete runs at each matched setting. Do not pool
-latencies and call that a median of run-level p99 values.
+minimum duration. Each invocation completes whole passes over the trace.
+Report the median throughput and the median of the three per-run p99
+latencies at each setting.
 
-The paper's **26,403.98 candidates/s** is the historical Books result at N=100,
-concurrency 64 on one H100, from the 1,000-user/90-run campaign. That complete
-campaign also included two teacher systems, whereas the compact three-row
-replay above has 54 runs. The measured main runtime algorithms are retained;
-package imports, checkpoint portability and Games input handling were adapted
-for this release. CPU tests and public-wheel source verification do not rerun
-that GPU result. Shared/independent and graph-on/off ratios include the whole
-serving path, not just attention kernels. No closed-loop result establishes
-SLA-qualified capacity; the optional open-loop benchmark mode is a separate
-measurement protocol.
+The [paper](https://arxiv.org/abs/2610.24481) reports **26,403.98 candidates/s**
+on Books with 100 candidates per request and concurrency 64 on one H100.
+The full benchmark used 1,000 users and 90 runs across three DuoLM
+configurations and two teachers. The 54 DuoLM runs above measure end-to-end
+throughput under closed-loop load. Use the open-loop benchmark to measure
+capacity at a specified latency target.

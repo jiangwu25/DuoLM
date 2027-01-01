@@ -1,4 +1,4 @@
-"""Books and Games training fastpath invariants; CPU checks make no GPU capacity claim."""
+"""Books and Games training fastpath invariants."""
 import copy
 from contextlib import redirect_stdout
 from dataclasses import replace

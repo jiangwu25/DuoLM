@@ -1,7 +1,7 @@
 """Common logical-request timing for raw and compact next-book services.
 
-No model is selected here. All inputs are label-free dev workloads. Numerical
-comparisons are exported as diagnostics, outside the timed request callback.
+Replay label-free development workloads. Compare scores outside the timed
+request callback.
 """
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ class Transport:
 
 
 class ClosedReplayError(RuntimeError):
-    """A failed replay retains its settled counts without claiming completion."""
+    """Retain settled request counts after a failed replay."""
     def __init__(self, summary):
         super().__init__("Closed replay failed; preserve raw results and inspect service idle state")
         self.summary = summary
@@ -114,11 +114,7 @@ def closed_summary(records, *, cycles, unique_queries, concurrency, elapsed, fai
 
 async def closed_replay(rows, send, *, concurrency, minimum_seconds, timeout_seconds,
                         seed=17, sink=None):
-    """Complete whole trace passes so fast/slow services see the same input mix.
-
-Each full pass includes each row exactly once. Multiplicity can differ between
-services, and is explicitly reported. This is not an open-loop SLA measurement.
-"""
+    """Replay whole passes over the same trace and report the pass count per service."""
     if not rows or concurrency < 1 or minimum_seconds <= 0 or timeout_seconds <= 0:
         raise ValueError("Positive replay settings and a nonempty trace required")
     start = time.perf_counter()

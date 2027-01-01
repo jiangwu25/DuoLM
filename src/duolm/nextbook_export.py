@@ -1,8 +1,8 @@
 """No-clobber serving assets for a frozen compact next-book V3 checkpoint.
 
 The HF vocabulary head is a loader placeholder. Only the separately exported
-FP32 ``head.weight`` defines the trained scalar score. Vector export records its
-precision, but does not certify SGLang/reference numerical equivalence.
+FP32 ``head.weight`` defines the trained scalar score. The export records
+vector precision.
 """
 from __future__ import annotations
 
@@ -320,7 +320,7 @@ def _write_vectors(output, model, items, args):
                 length = len(tokens) + int(model.tokenizer_a.eos_token_id is not None)
                 _require(length <= model.a.config.max_position_embeddings, "A item exceeds model context; truncation is forbidden")
             # The frozen implementation owns EOS, packed isolation, actual last
-            # state, projection and calibrated RMS. No reimplemented pooling.
+            # state, projection and calibrated RMS.
             states, references, _ = model._a_blocks([SimpleNamespace(history=(), candidate_ids=tuple(batch))], items)
             rows = torch.cat([states[reference] for reference in references[0][1]])
             _require(tuple(rows.shape) == (len(batch), vectors.shape[1]) and rows.dtype == torch.float32

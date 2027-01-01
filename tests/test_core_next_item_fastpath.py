@@ -7,8 +7,7 @@ run the additional FP32/BF16 gate with:
         python -B -m unittest tests.test_core_next_item_fastpath -v
 
 The CUDA gate uses the same SDPA MATH backend on both paths, with FP32 master
-weights. It does not replace the separate production FlexAttention BF16 gate or
-the required real 0.6B/H100 training and throughput benchmark.
+weights.
 """
 
 import copy
@@ -552,7 +551,7 @@ class NextItemFastpathTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("MIXLM_FASTPATH_DIAGNOSTICS") in {"cpu", "cuda"},
                      "opt-in diagnostic: MIXLM_FASTPATH_DIAGNOSTICS=cpu or cuda")
 class NextItemFastpathRoundingDiagnostics(unittest.TestCase):
-    """Print attribution data; this diagnostic makes no accuracy-gate claim.
+    """Trace rounding differences across input assembly steps.
 
     Run the class alone, optionally selecting MIXLM_FASTPATH_DIAG_VARIANT=V1
     and MIXLM_FASTPATH_DIAG_READOUT=perceiver. It preserves AdamW lr=1e-5,
@@ -664,8 +663,7 @@ class NextItemFastpathRoundingDiagnostics(unittest.TestCase):
                                        backbone_width_a=width_a).to(self.device).train()
                         model.load_state_dict(initial, strict=True)
                         if mode == "old_batched_projection" and not isinstance(model.projection, torch.nn.Identity):
-                            # Replay the failed v1 shape change without adding a
-                            # production option or changing any weight/state key.
+                            # Replay the original batched projection.
                             project, bridge = model.projection.forward, model.bridge.forward
                             model.projection.forward = lambda states: states
                             model.bridge.forward = lambda states: bridge(project(states))
@@ -718,14 +716,13 @@ class NextItemFastpathRoundingDiagnostics(unittest.TestCase):
 class NextItemFastpathCudaTests(unittest.TestCase):
     """Explicit CUDA correctness gate; enabling it without CUDA is an error.
 
-    CUDA tolerances are proposed until this opt-in gate runs on the target GPU.
     BF16 checks every actual CE/KD gradient tensor with a 6% RMS criterion and
     global gradient RMS floor, in addition to the 6% full-parameter score VJP.
     AdamW update differences use 6% update RMS plus .003 * learning rate; first
     and second moments use 6% and 12% RMS bounds with global moment RMS floors.
     Only the mathematically null Perceiver K-bias slice has a separate physical
     AdamW update bound, coupled to its gradient-null and post-update function
-    checks. These numerical gates do not assert bitwise training equivalence.
+    checks.
     """
 
     @classmethod

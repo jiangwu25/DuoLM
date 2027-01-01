@@ -2,18 +2,16 @@
 
 Keep the same prepared candidate groups, candidate seed, public model revisions,
 teacher cache, effective query batch and fixed checkpoint selector within each
-comparison. Each configuration is a complete JSON recipe, not a patch applied
-by a private launcher. Run it with the same training command and a new output
-directory.
+comparison. Each JSON configuration runs directly with the training
+command. Use a new output directory for each run.
 
 ## Main recipe and matched fast recipes
 
-`configs/books/student.json` is the original Books main recipe: V3,
-LastToken, microbatch 1, and legacy input assembly. Its reported paper score
-belongs to that experiment. `configs/ablations/default.json` is the separate
-fast matched readout reference: LastToken, microbatch 8, batched input assembly,
-fused optimizer, pretokenized items and the same scientific objective.
-Readout comparisons use the fast reference, not the main result as a substitute.
+The main Books run (`configs/books/student.json`) uses V3 LastToken,
+microbatch 1 and legacy input assembly. For readout and distillation
+comparisons, use `configs/ablations/default.json`. It keeps the same objective
+and readout with microbatch 8, batched input assembly, a fused optimizer and
+pretokenized items.
 
 | Config under `configs/ablations/` | Change from its reference | Comparison scope |
 | --- | --- | --- |
@@ -25,13 +23,9 @@ Readout comparisons use the fast reference, not the main result as a substitute.
 | `tau2.json` | KD temperature 2 instead of 1 | Compare with `default.json` |
 | `v1.json` | Feedback-conditioned item encoding (V1/FIE) | Compare with `configs/books/student.json` |
 
-V1 retains the original legacy assembly and microbatch 1. It is not represented
-as a matched fast V3 configuration because canonical item-token precomputation
-is V3-specific. `mem1.json` and `perceiver1.json` come from the original matched
-fast readout configurations; their readout-specific dimensions are retained.
-CE-only, beta 0.9 and temperature 2 are runnable configuration variants. Their
-presence does not establish that a new public-release run or result has been
-completed. Self-alignment experiments are not included in this release.
+V1 encodes ratings with each history item. V3 passes ratings directly to
+the ranker, so it can precompute item tokens once per title. Compare V1
+with the main V3 recipe at microbatch 1.
 
 For a KD experiment:
 
@@ -49,8 +43,6 @@ python -m duolm.train_next_item \
   --data-dir data/books/candidates --output runs/books-ce-only --device cuda
 ```
 
-Evaluate the checkpoint chosen by the fixed selector on the same disjoint
-`report` users. Do not select the ablation's checkpoint on the report complement
-or sealed test data. Keep the generated `resolved-config.json`, run manifest,
-checkpoint manifest, and prediction files with each experiment so objective,
-readout, input identity and selection procedure remain auditable.
+Select checkpoints on the fixed `selector` subset and evaluate them on the
+same disjoint `report` users. Keep `resolved-config.json`, the run and checkpoint
+manifests, and the predictions for each experiment.

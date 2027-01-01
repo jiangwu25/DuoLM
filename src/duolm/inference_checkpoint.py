@@ -301,11 +301,7 @@ def _copy_assets(path, output, spec, side):
 
 def export_checkpoint(checkpoint, config, output, *, b_model, a_model=None,
                       expected_checkpoint_sha256=None, model_card=None, license_file=None, notice_file=None):
-    """Convert a trusted owned training checkpoint, never its optimizer/config.
-
-    Original source/data digests remain provenance; they are not replaced with
-    public source hashes. Actual historical behavioral equivalence is separate.
-    """
+    """Export inference weights and preserve the training source and data hashes."""
     checkpoint, output = Path(checkpoint), Path(output)
     if checkpoint.is_dir():
         checkpoint /= "training.pt"
